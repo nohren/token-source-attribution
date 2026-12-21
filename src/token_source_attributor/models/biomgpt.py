@@ -198,6 +198,30 @@ class BioMGPTEncoderBackbone(nn.Module):
         output_attentions=False,
     ):
         x = self.compose_token_embedding(species_emb, abundance_emb)
+
+        return self.forward_from_tokens(
+            x,
+            attention_mask=attention_mask,
+            output_attentions=output_attentions,
+        )
+
+    def forward_from_tokens(
+        self,
+        x,
+        attention_mask=None,
+        output_attentions=False,
+        cls_attention_rows_only=False,
+    ):
+        """
+        Run the encoder on already-composed token embeddings.
+
+        Args:
+            x: [B, T, D] composed tokens, <cls> at position 0
+            cls_attention_rows_only: keep only the <cls> query row of each
+                layer's attention ([B, H, 1, T]) instead of the full
+                [B, H, T, T] matrix. With T ~ 1663 the full matrices for all
+                layers take ~0.7 GB per sample.
+        """
         x = self.dropout(x)
 
         key_padding_mask = None
@@ -214,6 +238,9 @@ class BioMGPTEncoderBackbone(nn.Module):
             )
 
             if output_attentions:
+                if cls_attention_rows_only:
+                    # clone so the full matrix can be freed
+                    attn = attn[:, :, :1, :].clone()
                 attentions.append(attn)
 
         x = self.final_ln(x)
