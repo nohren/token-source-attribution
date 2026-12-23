@@ -1,0 +1,701 @@
+% arXiv note: figures are PNG, so this must be processed as "LaTeX in PDF mode"
+% (pdfLaTeX). Select that processor in the submission UI; arXiv's current
+% Submission 1.5 system explicitly asks you NOT to set \pdfoutput in the source.
+\documentclass{article}
+\PassOptionsToPackage{numbers,sort&compress}{natbib}
+
+% if you need to pass options to natbib, use, e.g.:
+%     \PassOptionsToPackage{numbers, compress}{natbib}
+% before loading neurips_2026
+
+% The "preprint" option is the one intended for arXiv / other preprint servers:
+% it de-anonymizes the author block and sets the footer notice to "Preprint."
+% (The conference track options -- main / position / eandd / creativeai /
+% sglblindworkshop / dblblindworkshop, optionally with "final" -- are for
+% NeurIPS submission and camera-ready builds, not for arXiv.)
+\usepackage[preprint]{neurips_2026}
+
+% to avoid loading the natbib package, add option nonatbib:
+%    \usepackage[nonatbib]{neurips_2026}
+
+\usepackage[utf8]{inputenc} % allow utf-8 input
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{amsmath}        % math environments and \text in math mode
+\usepackage{nicefrac}       % compact symbols for 1/2, etc.
+\usepackage{microtype}      % microtypography
+\usepackage{xcolor}         % colors
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{hyperref}       % hyperlinks (loaded late, as hyperref requires)
+
+\title{Beyond Attention: Signed Integrated Gradients Attribution in a BiomeGPT-Style Microbiome Transformer}
+
+
+% The \author macro works with any number of authors. There are two commands
+% used to separate the names and addresses of multiple authors: \And and \AND.
+%
+% Using \And between authors leaves it to LaTeX to determine where to break the
+% lines. Using \AND forces a line break at that point. So, if LaTeX puts 3 of 4
+% authors names on the first line, and the last on the second line, try using
+% \AND instead of \And before the third author name.
+
+
+\author{%
+  Oren Nelson \\
+  Department of Computer Science\\
+  University of California, San Diego\\
+  San Diego, CA 92122 \\
+  \texttt{onelson@ucsd.edu} \\
+  % examples of more authors
+  % \And
+  % Coauthor \\
+  % Affiliation \\
+  % Address \\
+  % \texttt{email} \\
+  % \AND
+  % Coauthor \\
+  % Affiliation \\
+  % Address \\
+  % \texttt{email} \\
+  % \And
+  % Coauthor \\
+  % Affiliation \\
+  % Address \\
+  % \texttt{email} \\
+  % \And
+  % Coauthor \\
+  % Affiliation \\
+  % Address \\
+  % \texttt{email} \\
+}
+
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+In a feature-tokenized \cite{ft_transformer_2021} transformer like BiomeGPT \cite{biomegpt2026}, input tokens are constructed by fusing a fixed identity with a sample specific measurement.  In BiomeGPT it is a fixed species and a variable abundance ($T = S + A$). This biological token serves as a unique atomic unit of information within the sample sequence.  In order to understand downstream model classification tasks in feature-tokenized transformers, authors suggest to use the special classification token \texttt{[CLS]}  attention weights \cite{ft_transformer_2021}\cite{devlin2019bert}\cite{biomegpt2026} to rank sample tokens and understand their importance within the sample. However, using \texttt{[CLS]} attention weights suffers from two critical limitations: (1) they are nonnegative, making it impossible to distinguish disease supporting evidence from health supporting evidence \cite{liu2022rethinking}, and (2) they are post token fusion, obscuring the impact on the output of the input sources, i.e., $S$ and $A$.
+
+To address these limitations, we propose to use a signed, fusion-aware attribution method called Integrated Gradients (IG) \cite{sundararajan2017axiomatic}. We further propose a source derived baseline ($T' = S + A_0$) for tabular models \cite{ft_transformer_2021} such as BiomeGPT that preserves species identity as a fixed biological coordinate while isolating the specific effect of abundance variation. Applied to a disease -- health decision margin, this approach yields polarity that explicitly separates pathogenic from protective microbial signals. We demonstrate that this gradient based approach uncovers species-abundance directional relationships on the outcome and sensitivity diagnostics entirely obscured by unsigned \texttt{[CLS]} attention weights.  We further recommend second order Integrated Hessians \cite{janizek2020explaining} in order to understand microbiome community member interaction rules that show how a perturbation in one member affects the derivative with respect to the outcome in another member. For species that produce ambiguous outcomes, this can show which other species drive them toward disease or health along a given abundance level. This work provides a principled approach to explainability in BiomeGPT that is generalizable to other smooth and differentiable feature-tokenized transformer architectures. Code is available at \url{https://github.com/nohren/token-source-attribution}.
+\end{abstract}
+% \begin{abstract}
+
+% Feature-tokenized transformers \cite{ft_transformer_2021} are increasingly used for structured tabular and biological data, where \texttt{[CLS]} attention is often inspected as a convenient feature-importance signal. In microbiome transformer encoders such as BiomeGPT \cite{biomegpt2026}, however, \texttt{[CLS]} attention is limited for interpretation. Attention is nonnegative, so it cannot indicate whether an attended token supports disease or health. It also operates after token fusion: each microbiome token combines a species identity embedding with an abundance embedding, producing fused tokens of the form \(T=S+A\). Attention can rank fused species-abundance tokens, but it cannot attribute the abundance source to the classification decision.  This work builds directly on the attention based interpretation used in BiomeGPT and asks whether the models decision is better understood with gradients based attribution rather than unsigned \texttt{[CLS]} attention rankings.
+
+% A key technical step in this work is choosing a meaningful fused-token baseline. For additive species-abundance fusion, I use \(T'=S+A_0\), where \(A_0\) is the learned zero-abundance embedding. This preserves species identity as the biological coordinate while attributing movement from zero abundance to observed abundance. Using the logit contrast \(z_{\mathrm{IBD}}-z_{\mathrm{Healthy}}\), the resulting Integrated Gradients (IG) scores provide signed model evidence: positive attribution increases the IBD margin, while negative attribution supports healthy classification. I compare this interpretation with \texttt{[CLS]} attention, analyze path-averaged abundance sensitivity as a complementary diagnostic, and discuss extensions through path-resolved attribution and grouped Integrated Hessians.
+
+
+% \end{abstract}
+\section{Introduction}
+
+BiomeGPT is a feature-tokenized transformer foundation model for microbiome data \cite{biomegpt2026}. For each microbial species, a learned species embedding ($S$) is added to an embedding ($A$) of its binned abundance:
+\[
+T = S + A.
+\]
+The resulting species--abundance tokens are processed by the transformer, and as in BERT \cite{devlin2019bert} a learned \texttt{[CLS]} token $\in \mathbb{R}^{d}$ provides a sample level representation for downstream tasks such as inflammatory bowel disease (IBD) classification. During classification fine-tuning, the classifier directly consumes the learned \texttt{[CLS]} token, so the classification loss explicitly trains the encoder to route label relevant sample information into that position. In a fully trained classification model, its \texttt{[CLS]} attention weights $\alpha_{cls} \in \mathbb{R}^{s}$ where $s$ is sequence length are often inspected to identify which input tokens are most relevant to the classification decision. 
+
+% During MLM pretraining, \texttt{[CLS]} begins as a shared Gaussian-initialized embedding and has no direct reconstruction target. Nevertheless, it may receive indirect gradient updates if masked-token predictions depend on information passing through \texttt{[CLS]}. 
+
+
+
+% In BiomeGPT \cite{biomegpt2026} as well as this work, the \texttt{[CLS]} attention output is averaged across all layers and heads.
+
+ However, relying solely on these raw attention magnitudes to explain model predictions presents a fundamental limitation: the inability to capture impact polarity \cite{liu2022rethinking}. Attention weights are nonnegative and normalized:
+\[
+\alpha_i \in [0,1],
+\qquad
+\sum_i \alpha_i = 1.
+\]
+Because raw attention weights are strictly positive, they only indicate the magnitude of the model's focus but cannot differentiate between a species token that positively contributes to a prediction and one that actively suppresses it. Consequently, a microbiome feature receiving a massive attention weight might actually be pushing the model away from its final IBD classification. Assuming that high attention inherently equates to a positive contribution can lead to a "faithfulness violation," where the derived explanation contradicts the model's true logic \cite{liu2022rethinking}.   This disconnect ultimately motivates our use of signed integrated gradients to resolve the issue by providing directional polarity of feature impacts within BiomeGPT classification decisions.
+
+
+% Interpreting a microbiome foundation model may reveal more than the features used by a single task specific classifier. Unlike random forests or gradient-boosted trees trained independently for each task, a foundation model learns reusable representations during pretraining and adapts them during disease specific fine-tuning. Attribution may therefore help identify both the microbial evidence used for a prediction and the pretrained structure reused across downstream tasks.
+
+This work studies Integrated Gradients (IG) as a signed, output directed alternative to \texttt{[CLS]} attention weights in BiomeGPT. IG integrates input gradients along a path from a baseline to the observed input \cite{sundararajan2017axiomatic}. Its attributions are signed and satisfy completeness: up to numerical integration error, their sum equals the corresponding change in model output. We attribute the IBD--healthy logit margin:
+\[
+F(S,A) = z_{\mathrm{IBD}}(S,A) - z_{\mathrm{Healthy}}(S,A).
+\]
+Positive attribution indicates that an observed abundance increases the IBD margin, whereas negative attribution indicates support for healthy classification. IG therefore connects each species--abundance observation to a directional change in the decision being explained, rather than merely reporting its prominence within an internal attention pattern.
+
+Applying IG to fused tokens requires a meaningful baseline. An all-zero token would remove both the abundance measurement and the species identity through which the model interprets that measurement. We instead treat species identity as a fixed biological coordinate and abundance as the sample-dependent signal. Let
+\[
+A_0 = \mathrm{MLP}_{AB}(0)
+\]
+denote the learned zero-abundance embedding. We define the fused-token baseline as
+\[
+T' = S + A_0,
+\]
+which gives
+\[
+T - T' = (S+A) - (S+A_0) = A - A_0.
+\]
+The resulting attribution explains how moving from zero abundance to the observed abundance changes the IBD--healthy margin while preserving species identity throughout the integration path. For additive fusion, this is equivalent to applying IG directly to the fused token with the source-derived baseline ($T'=S+A_0$). More generally, the construction suggests that feature-tokenized models should preserve the feature-identity component while interpolating the component that encodes the observed value.
+
+The main contributions of this work are as follows:
+
+\begin{enumerate}
+    \item We show that \texttt{[CLS]} attention weights provide unsigned, post-fusion token rankings and therefore cannot distinguish evidence supporting IBD from evidence supporting healthy classification.
+    \item We formulate explainability as signed attribution of the IBD--healthy decision margin, connecting each observed abundance to its directional effect on the model output.
+    \item We derive a fusion-aware IG baseline, $T'=S+A_0$, that attributes abundance variation while preserving species identity as biological context.
+    \item We empirically compare IG with \texttt{[CLS]} attention weights in a BiomeGPT-style IBD classifier and analyze path-averaged gradients as a complementary sensitivity diagnostic.
+\end{enumerate}
+
+\section{Related Work}
+\textbf{Microbiome foundation models and attention-based interpretation.}
+Foundation models have recently been adapted across biological domains, including single-cell transcriptomics with models such as scBERT \cite{yang2022scbert}, Geneformer \cite{theodoris2023geneformer}, and scGPT \cite{cui2024scgpt}. These models illustrate how large scale pretraining can learn reusable biological representations for downstream prediction tasks. Microbiome foundation models extend this idea from molecules or cells to community scale microbial ecosystems. Prior microbiome-specific models have explored language-model-style pretraining over microbial communities \cite{pope2025microbiome_language_model}, while BiomeGPT \cite{biomegpt2026} introduced a species level gut microbiome foundation model pretrained on shotgun sequenced MetaPhlAn \cite{blanco2023metaphlan4} species-abundance profiles.
+
+BiomeGPT's input representation combines microbial species identity with binned abundance, making it a natural example of a feature-tokenized biological transformer. Its interpretation analysis uses \texttt{[CLS]} attention scores to identify microbial taxa associated with health and disease. This work builds on that interpretation goal, but argues that attention rankings are insufficient for signed model output interpretation: attention is nonnegative and post-fusion, so it cannot indicate whether a species-abundance token supports IBD or healthy classification.
+
+\textbf{Attention as explanation.}
+Transformer explainability often begins with attention weights, especially attention from a final \texttt{[CLS]} token. Prior work has debated whether attention weights should be interpreted as explanations \cite{jain2019attention, wiegreffe2019attention}. This paper does not attempt to resolve that broader debate. Instead, it makes a narrower claim for microbiome transformers: \texttt{[CLS]} attention can rank fused species-abundance tokens, but it cannot provide signed evidence for a disease--health decision margin. Attention can indicate which tokens receive high attention mass, but the attention weight itself does not encode whether a token increases or decreases the target logit contrast.
+
+\textbf{Integrated Gradients and signed attribution.}
+Integrated Gradients (IG) was introduced by Sundararajan et al. \cite{sundararajan2017axiomatic} as an axiomatic attribution method satisfying sensitivity, implementation invariance, and completeness. IG attributes a scalar model output by integrating gradients along a path from a baseline input to the observed input. This makes IG attractive for interpreting the IBD--Healthy logit contrast, because positive and negative attributions can be tied to changes in the model's decision margin. Completeness is also useful in this setting: the sum of IG attributions equals the change in model output from baseline to input, up to numerical integration error. The IG computations in this study are implemented using Captum \cite{captum}.
+
+\textbf{Feature-tokenized transformers and fused-token baselines.}
+Feature-tokenized transformers map structured inputs into token embeddings before self-attention. FT-Transformer \cite{ft_transformer_2021}, for example, uses a feature tokenizer to map numerical and categorical columns into embeddings, producing one token per feature. These tokens may combine fixed feature identity with sample-specific value information. In a BiomeGPT-style encoder, each token similarly corresponds to a species-abundance pair, with a fixed species embedding and a dynamic abundance embedding composed before the transformer.
+
+This token structure creates a baseline-design problem for IG. Sundararajan et al. argue that a useful baseline should represent an ``absence of signal'' \cite{sundararajan2017axiomatic}, but for a composed token it is ambiguous what should be absent. In additive species-abundance tokenization, each token is \(T=S+A\), where \(S\) identifies the species coordinate and \(A\) encodes the sample-specific abundance. A naive all-zero fused baseline would remove both the abundance signal and the species identity needed to interpret that signal. Therefore, this work derives the fused-token baseline from the token sources:
+\[
+T' = S + A_0,
+\]
+where \(A_0\) is the learned zero-abundance embedding.
+
+\textbf{Attribution paths in tokenized models.}
+Recent work on Uniform Discretized Integrated Gradients (UDIG) \cite{roy2024udig} highlights that straight-line interpolation in embedding space may be poorly matched to tokenized models, where intermediate points may not correspond to valid inputs. Although this work performs IG in abundance-embedding space, a future extension is to integrate through the learned abundance encoder rather than linearly between endpoint embeddings. This would make the integration path better aligned with the feature tokenizer that maps abundance values into transformer input embeddings.
+
+\textbf{Integrated Hessians and feature interactions.}
+Integrated Hessians extend Integrated Gradients from first-order feature attribution to pairwise feature interaction attribution \cite{janizek2020explaining}. Rather than asking only how much a feature contributes to the output, Integrated Hessians ask whether one feature changes the model's sensitivity to another. This is relevant to microbiome transformers because disease evidence may depend not only on individual species abundances, but also on model-learned abundance-abundance interactions. This work focuses on first-order signed attribution; second-order interaction attribution is left for future work.
+
+\section{Problem Setup}
+
+\subsection{Feature tokenizer.}
+Given a species ID \(s_i\) and a discrete binned abundance value \(a_i\), the fused token for species \(i\) is
+\begin{equation}
+    \mathbf{t}_i
+    =
+    \mathrm{LN}_{ID}\bigl(\mathrm{Embed}_{ID}(s_i)\bigr)
+    +
+    \mathrm{LN}_{AB}\bigl(\mathrm{MLP}_{AB}(a_i)\bigr),
+\end{equation}
+where each source has its own LayerNorm, so that identity and abundance enter the sum on the same scale. For readability, the derivations below write the fused token as \(T=S+A\) and leave the LayerNorms implicit; the additive identities they use hold exactly for the normalized sources. Section~\ref{sec:experiments} describes how the reported attributions treat the normalization.
+The dataset comes from the curated metagenomic data repository \cite{pasolli2017curatedmetagenomicdata} and consists of discrete binned $a_i$ values for every species $s_i$. The input sequence is constructed by prepending a learned \(\texttt{[CLS]}\) token:
+\[
+T = (\mathbf{t}_{\texttt{[CLS]}}, \mathbf{t}_1, \dots, \mathbf{t}_{1662}).
+\]
+Each sequence \(T\in\mathbb{R}^{1663\times512}\) represents one microbiome sample. The zero-abundance embedding represents the absence of a species in the sample. No positional encodings are added, since the microbiome is treated as invariant to species order.
+
+\subsection{Model forward pass.}
+The transformer encoder maps the fused species-abundance token sequence to contextualized representations:
+\[
+H = \Phi(T).
+\]
+The final \(\texttt{[CLS]}\) representation is used for classification:
+\[
+h_{\texttt{[CLS]}} = H_0,
+\qquad
+z = g(h_{\texttt{[CLS]}}),
+\]
+where \(z\in\mathbb{R}^2\) contains the logits for the IBD and Healthy classes. The model is trained with cross-entropy loss on these logits.
+
+\subsection{Integrated Gradients attribution.}
+Let \(S\) denote the species embedding sequence and \(A\) denote the abundance embedding sequence, so that the fused input is
+\[
+T = S + A.
+\]
+Let \(S'\) and \(A'\) denote the corresponding baseline embeddings. Integrated Gradients defines a path from baseline to input:
+\[
+S_\alpha = S' + \alpha(S-S'),
+\qquad
+A_\alpha = A' + \alpha(A-A'),
+\qquad
+\alpha\in[0,1],
+\]
+with fused path
+\[
+T_\alpha = S_\alpha + A_\alpha.
+\]
+
+To obtain signed clinical evidence, the scalar attribution target is the IBD--Healthy logit contrast:
+\[
+F(S_\alpha,A_\alpha)
+=
+z_{\mathrm{IBD}}(S_\alpha,A_\alpha)
+-
+z_{\mathrm{Healthy}}(S_\alpha,A_\alpha).
+\]
+Positive attribution values therefore increase the IBD--Healthy margin, while negative values decrease it and support the healthy class.
+
+The forward function receives \(S_\alpha\) and \(A_\alpha\) as separate differentiable inputs, then fuses them before the transformer encoder. The source-wise IG terms are
+\[
+IG_S
+=
+(S-S') \odot
+\int_0^1
+\frac{\partial F(S_\alpha,A_\alpha)}{\partial S}
+\,d\alpha,
+\qquad
+IG_A
+=
+(A-A') \odot
+\int_0^1
+\frac{\partial F(S_\alpha,A_\alpha)}{\partial A}
+\,d\alpha.
+\]
+Here, \(\odot\) denotes elementwise multiplication by the baseline-to-input displacement. This formulation matches the multi-input Integrated Gradients implementation used in Captum \cite{captum}.
+
+Integrated Gradients satisfies completeness: the sum of the attributions equals the change in model output from baseline to input, up to numerical integration error:
+\[
+\sum_k IG_k(x)
+=
+F(x)-F(x').
+\]
+In this setting, completeness links the attribution scores directly to the model's IBD--Healthy logit difference.
+
+
+\subsection{Token-fusion baseline for signed Integrated Gradients attribution}
+\label{sec:baseline_choice}
+The previous sections motivate Integrated Gradients (IG) as a signed alternative to \texttt{[CLS]} attention. Applying IG to BiomeGPT-style species--abundance tokens, however, requires a meaningful baseline. Sundararajan et al. recommend choosing a baseline that represents an ``absence of signal'' \cite{sundararajan2017axiomatic}. For a fused BiomeGPT token, the central question is therefore: which component(s) constitutes the signal to be removed?
+
+BiomeGPT constructs each token through additive fusion:
+\[
+T = S + A,
+\]
+where
+\[
+S = \mathrm{Embed}_{ID}(s_i),
+\qquad
+A = \mathrm{MLP}_{AB}(a_i).
+\]
+The species embedding ($S$) identifies the biological feature, whereas the abundance embedding ($A$) encodes its sample-specific value. This decomposition is analogous to feature tokenization in tabular Transformers. Gorishniy et al., for example, construct numerical feature tokens as \cite{ft_transformer_2021}
+\[
+T_j = b_j + f_j(x_j),
+\]
+where $b_j$ is a learned feature-specific term and $f_j(x_j)$ encodes the observed value. The first term identifies the tabular coordinate being measured, while the second specifies the observation at that coordinate.
+
+In the BiomeGPT-style architecture, $S=\mathrm{Embed}_{ID}(s_i)$ similarly defines a fixed biological coordinate, while $A=\mathrm{MLP}_{AB}(a_i)$ represents the observed abundance. Because samples share a fixed species vocabulary, the species identities remain constant across samples while their abundance values vary. The abundance embedding is therefore the dynamic, sample specific signal, and the species embedding provides the fixed context in which that signal is interpreted.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1\textwidth]{images/token_fusion_cap.png}
+\caption{The species embedding remains fixed, while the abundance embedding varies across samples.}
+\label{fig:my_image}
+\end{figure}
+
+An all-zero fused-token baseline,
+\[
+T'=\mathbf{0}\in\mathbb{R}^{512},
+\]
+is mathematically valid and is evaluated in Section~\ref{sec:experiments}. However, it removes both the observed abundance and the identity of the biological feature being measured forcing the model to potentially evaluate out of distribution. We instead derive the baseline from the model's tokenization function by preserving species identity and replacing only the abundance component with its learned zero-abundance embedding:
+\[
+A_0 = \mathrm{MLP}_{AB}(0),
+\]
+\[
+S'=S,
+\qquad
+A'=A_0.
+\]
+The observed and baseline fused tokens are therefore
+\[
+T=S+A,
+\qquad
+T'=S'+A'=S+A_0.
+\]
+Their displacement is
+\[
+T-T' = (S+A)-(S+A_0) = A-A_0.
+\]
+Species identity cancels from the displacement but remains present in the model computation. The fused-token interpolation path is
+\[
+T_\alpha = T'+\alpha(T-T') = S+A_0+\alpha(A-A_0).
+\]
+Equivalently, the source-wise paths are
+\[
+S_\alpha = S'+\alpha(S-S') = S,
+\qquad
+A_\alpha = A_0+\alpha(A-A_0).
+\]
+Thus, the species embedding remains fixed throughout the forward path, while the abundance embedding moves from its learned zero-abundance state to its observed value.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1\textwidth]{images/manifold_cancellation.png}
+\caption{The yellow dotted line represents the integration steps from $A_0$ to $A$. Species identity remains throughout the path, providing fixed biological context during gradient attribution.}
+\label{fig:manifold_cancellation}
+\end{figure}
+
+The corresponding source-specific IG terms are
+\[
+IG_S = (S-S')\odot \int_0^1 \frac{\partial F(S_\alpha,A_\alpha)}{\partial S} \,d\alpha,
+\]
+\[
+IG_A = (A-A')\odot \int_0^1 \frac{\partial F(S_\alpha,A_\alpha)}{\partial A} \,d\alpha.
+\]
+Because $S'=S$, species attribution is zero by construction:
+\[
+IG_S=0.
+\]
+This does not imply that the model ignores species identity. The species embedding remains in every forward pass and conditions the gradients at each point along the path. Rather, the attribution assigns displacement-weighted evidence to the abundance component while treating species identity as fixed context.
+
+One might nevertheless ask whether setting $IG_S=0$ discards a distinct path-integrated gradient signal. Under additive fusion,
+\[
+T=S+A,
+\]
+both sources enter the fused representation through the identity map:
+\[
+\frac{\partial T}{\partial S}=I,
+\qquad
+\frac{\partial T}{\partial A}=I.
+\]
+The chain rule therefore gives
+\[
+\frac{\partial F}{\partial S} = \frac{\partial F}{\partial T},
+\qquad
+\frac{\partial F}{\partial A} = \frac{\partial F}{\partial T}.
+\]
+When evaluated along the same interpolation path, the path-averaged source gradients are consequently identical:
+\[
+G_S = \int_0^1 \frac{\partial F(S_\alpha,A_\alpha)}{\partial S} \,d\alpha,
+\qquad
+G_A = \int_0^1 \frac{\partial F(S_\alpha,A_\alpha)}{\partial A} \,d\alpha,
+\]
+with
+\[
+G_S=G_A.
+\]
+The source-specific IG terms differ only through their displacement factors:
+\[
+IG_S=(S-S')\odot G_S,
+\qquad
+IG_A=(A-A')\odot G_A.
+\]
+Thus, the zero species attribution follows from holding species identity fixed, not from the absence of species-conditioned gradient information.
+
+IG may equivalently be applied directly to the fused token, provided that its baseline is derived from the underlying sources. Using $T'=S+A_0$, fused-token IG becomes
+\[
+\begin{aligned}
+IG_T
+&= (T-T') \odot \int_0^1 \frac{\partial F(T_\alpha)}{\partial T} \,d\alpha \\
+&= (A-A_0) \odot \int_0^1 \frac{\partial F(S,A_\alpha)}{\partial A} \,d\alpha \\
+&= IG_A.
+\end{aligned}
+\]
+Therefore, under additive fusion, fused-token IG and abundance-source IG are equivalent when the fused-token baseline is $T'=S+A_0$. The source-level decomposition remains important because it establishes the semantic meaning of the baseline: the resulting attribution explains the effect of moving abundance from its zero state to its observed value while preserving species identity as context.
+
+This construction is not specific to BiomeGPT. It generalizes to feature-tokenized tabular transformers \cite{ft_transformer_2021} in which a fixed feature identity embedding is additively fused with a sample dependent value embedding. The chosen baseline preserves the fixed identity feature coordinate component and interpolate only the component encoding the observed value. To the best of our knowledge, prior applications of IG to such architectures have not been explicitly derived or documented.
+
+More generally, additive fusion causes the source wise gradients to share the same adjoint, leaving displacement as the only distinction between $IG_S$ and $IG_A$. In architectures based on concatenation, gating, FiLM conditioning, or other nonlinear fusion mechanisms, both the source-wise gradients and their appropriate baselines may differ. Source-specific IG must therefore be defined and interpreted relative to the model's token-fusion equation and architecture.
+
+\section{Experiments}
+\label{sec:experiments}
+
+To evaluate signed attribution as an alternative to \texttt{[CLS]} attention, this work reimplements a BiomeGPT-style microbiome transformer encoder and applies fusion-aware Integrated Gradients to its species-abundance tokens. The experimental goal is not to establish state-of-the-art IBD classification performance. Instead, the goal is to test whether Integrated Gradients can recover signed disease-versus-health evidence from a trained microbiome transformer, and whether this evidence provides information unavailable from standard \texttt{[CLS]} attention rankings.
+
+The model was pretrained with a masked abundance reconstruction objective on approximately 27,000 MetaPhlAn-profiled \cite{blanco2023metaphlan4} stool samples from the curated metagenomic data repository \cite{pasolli2017curatedmetagenomicdata}. A downstream classification head was then fine-tuned on an IBD-versus-healthy cohort of 7,496 samples, with 3,496 IBD samples and 4,000 healthy samples, using a random 90/10 split into training and validation sets. The classifier achieved a validation accuracy of 0.939 on the 750 held-out samples, indicating that the model learned an IBD-discriminative signal suitable for attribution analysis.
+
+\paragraph{Baseline comparison.}
+To compare baselines directly, IG was computed with five candidate baselines on a random 10\% of the cohort (752 samples), with the same target \(F\) and integration settings throughout (Gauss--Legendre quadrature, 150 steps). In the implementation, each source embedding passes through its own LayerNorm before the sum. Because LayerNorm is invariant to the scale of its input, a zero baseline placed before normalization rescales the signal instead of removing it. All five candidates were therefore defined on the normalized source embeddings, where \(T'=\mathbf{0}\) is a true all-zero fused token. The candidates were:
+\begin{itemize}
+    \item the all-zero fused token;
+    \item the species embedding alone (\(S'=S\), \(A'=\mathbf{0}\));
+    \item the source-derived baseline (\(S'=S\), \(A'=A_0\));
+    \item two population-mean baselines, \(A'=\mathrm{MLP}_{AB}(\mu)\), where \(\mu\) is each species' mean abundance bin over the training split, computed over all samples or over healthy samples only.
+\end{itemize}
+The population means play the role of the background reference used by SHAP \cite{lundberg2017unified} and Expected Gradients \cite{erion2021improving}. For each sample, the convergence error \(\delta=\sum_k IG_k-\bigl(F(x)-F(x')\bigr)\) measures how much of the margin change the attributions fail to account for. Table~\ref{tab:baseline_delta} reports its distribution.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Integrated Gradients convergence error by baseline, on a random subset of 752 samples (150 Gauss--Legendre steps). \(F(x')\) is the baseline's IBD--Healthy logit margin, which is the same for every sample because no baseline depends on the input, and \(p_{\mathrm{IBD}}(x')\) is the corresponding probability. p95: 95th percentile. Relative error is \(|\delta|/|F(x)-F(x')|\).}
+\label{tab:baseline_delta}
+\begin{tabular}{lrrrrrr}
+\toprule
+Baseline & \(F(x')\) & \(p_{\mathrm{IBD}}(x')\) & median \(|\delta|\) & p95 \(|\delta|\) & max \(|\delta|\) & median rel. \\
+\midrule
+All-zero token, $T'=\mathbf{0}$ & $-5.24$ & $0.0053$ & $1.05\times10^{-4}$ & $6.32\times10^{-3}$ & $0.10$ & $4.94\times10^{-5}$ \\
+Species only, $A'=\mathbf{0}$ & $-2.08$ & $0.11$ & $1.08\times10^{-4}$ & $8.72\times10^{-3}$ & $0.28$ & $2.13\times10^{-5}$ \\
+\textbf{Source-derived, $\boldsymbol{A'=A_0}$ (ours)} & $+1.42$ & $0.80$ & $7.27\times10^{-6}$ & $\mathbf{4.41\times10^{-5}}$ & $\mathbf{0.075}$ & $\mathbf{1.14\times10^{-6}}$ \\
+Train mean, $\mu_{\mathrm{train}}$ & $-6.28$ & $0.0019$ & $6.68\times10^{-6}$ & $9.31\times10^{-3}$ & $0.20$ & $5.14\times10^{-6}$ \\
+Healthy mean, $\mu_{\mathrm{healthy}}$ & $-7.16$ & $0.00078$ & $7.15\times10^{-6}$ & $2.75\times10^{-2}$ & $1.15$ & $6.34\times10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The source-derived baseline gives the most stable convergence error. Its median error matches that of the population-mean baselines, and its 95th-percentile error is more than 100 times smaller than that of any alternative. The population-mean baselines reach a small median only because the model scores them as strongly healthy: for true negatives, the margin change they must explain is under one logit (medians 0.8 and 0.5). For true positives, whose path crosses the decision boundary, their 95th-percentile error rises to 0.025 and 0.080. The source-derived baseline is also the only candidate that the model receives in real inputs, as the representation of every absent species, so absent species receive exactly zero attribution. No candidate is output-neutral. The model scores the source-derived baseline as mildly IBD (\(p_{\mathrm{IBD}}=0.80\)), so attribution signs are relative to an empty microbiome that the model already leans toward IBD. The attributions in the rest of this paper use the same endpoints, \(T'=S+A_0\) and \(T=S+A\), but interpolate the abundance embedding before its normalization rather than after. Over all 7,496 samples, their median relative error is \(1.3\times10^{-4}\).
+
+Model training and the original attribution runs were performed on NVIDIA H100 GPUs. The baseline comparison (Table~\ref{tab:baseline_delta}) and the per-sample analysis (Section~\ref{sec:per_sample_attention}) were run on an NVIDIA A100 GPU. Because this study is a proof of concept, I do not evaluate generalization on an external held-out dataset. Instead, the experiments focus on explainability: whether the proposed IG baseline produces signed abundance evidence from the model's latent representation, and how that evidence differs from unsigned \texttt{[CLS]} attention.
+
+
+
+% To visualize the latent space structure, we fit a Guassian Mixture model and UMAP clustering on the species embeddings. As shown in Figure \ref{fig:gmm_attribution}, the clustering demonstrates that the species identity embeddings form distinct biological clusters, confirming the encoder has learned a structured representation of the taxonomic vocabulary, independent of the abundance-driven decision process.
+
+% \begin{figure}[htbp]
+%      \centering
+%      % Your GMM Graphic
+%      \includegraphics[width=0.99\textwidth]{images/model_learned_embed_species_id.png}
+%      \\[0.5cm]
+     
+%      % Your Table Data
+%      \small
+%      \caption{Gaussian Mixture Model clustering of learned model weights representing species embeddings. Panel A shows the UMAP manifold, and the table below summarizes the core taxonomic orders within each cluster.}
+%      \label{fig:gmm_attribution}
+     
+%      \begin{tabular}{l l l l l l}
+%      \toprule
+%      \textbf{Cluster} & \textbf{Core Order 0} & \textbf{Core Order 1} & \textbf{Core Order 2} & \textbf{Core Order 3} & \textbf{Core Order 4} \\
+%      \midrule
+%      1 & Eurotiales & Acholeplasmatales & Spirochaetales & Methanobacteriales & Saccharomycetales \\
+%      2 & Clostridiales & Clostridiales & Malasseziales & Mycoplasmatales & Methanobacteriales \\
+%      3 & Pseudomonadales & Clostridiales & Spirochaetales & Eurotiales & Kinetoplastida \\
+%      4 & Lactobacillales & Erysipelotrichales & Eucoccidiorida & Lactobacillales & Synergistales \\
+%      5 & Lactobacillales & Erysipelotrichales & Verrucomicrobiales & Flavobacteriales & Corynebacteriales \\
+%      6 & Lactobacillales & Clostridiales & Burkholderiales & Erysipelotrichales & Xanthomonadales \\
+%      \bottomrule
+%      \end{tabular}
+% \end{figure}
+
+\section{Results}
+Across 7,381 evaluated samples, abundance source attribution values had mean \(-0.0011\) and ranged from \(-32.77\) to \(36.83\). True Positive samples had a positive mean attribution value of \(0.0027\), while True Negative samples had a negative mean attribution value of \(-0.0045\). These aggregate signs are consistent with the chosen logit contrast target: positive attribution corresponds to model evidence increasing the IBD margin, while negative attribution corresponds to model evidence decreasing the margin.  
+
+The attribution analysis shows a clear contrast between \texttt{[CLS]} attention and signed Integrated Gradients. Standard attention assigns each unmasked token a nonnegative weight \(\alpha_i \in [0,1]\), with \(\sum_i \alpha_i = 1\). Thus, attention can rank which fused species-abundance tokens the model attends to, but the attention weight itself does not indicate whether a token supports IBD or healthy classification. In contrast, Integrated Gradients is applied to the scalar logit contrast
+\[
+F(S,A) = z_{\mathrm{IBD}}(S,A) - z_{\mathrm{Healthy}}(S,A),
+\]
+so positive attribution increases the IBD--Healthy margin, while negative attribution decreases it.
+
+This distinction is especially visible for zero-abundance tokens. \texttt{[CLS]} attention weights can remain nonzero for unmasked tokens even when abundance is zero, because softmax attention assigns positive mass to every unmasked token. IG with the source-derived baseline assigns zero attribution when the observed abundance source equals the zero-abundance baseline \(A_0\), because the displacement term \(A-A_0\) is zero. Thus, attention can indicate participation in the transformer computation, but it cannot by itself identify signed abundance evidence.
+
+
+
+\begin{figure}[H]
+     \centering
+     \begin{subfigure}[b]{\textwidth}
+         \centering
+         \includegraphics[width=0.99\textwidth]{images/low_abundance_IG_v_attn.png}
+     \end{subfigure}
+     
+     \vspace{0.5cm}
+     
+     \begin{subfigure}[b]{\textwidth}
+         \centering
+         \includegraphics[width=0.99\textwidth]{images/species_v_abund_ig.png}
+     \end{subfigure}
+     
+     \caption{
+     Comparison of \texttt{[CLS]} attention weights and Integrated Gradients for species--abundance tokens on a single inference: one true positive sample (\texttt{CSM79HM9\_P}, IBDMDB cohort) classified as IBD with $p_{\mathrm{IBD}}=0.999$. Tokens are annotated (species, binned abundance). In the IG panels, red denotes positive attribution, increasing the IBD--Healthy logit margin; green denotes negative attribution, supporting the healthy class; uncoloured tokens carry zero attribution. Attention (blue) is unsigned. Shade indicates magnitude in all panels. In Chart 1 (low-abundance tokens), attention peaks on \textit{Anaerotruncus colihominis} (abundance 1), whereas the largest attribution driving this prediction belongs to \textit{Clostridium} sp. CAG 58 (abundance 2); the most attended token is not the largest contributor to the decision. Zero-abundance tokens retain nonzero attention mass, as softmax assigns positive weight to every unmasked token, but receive exactly zero IG attribution, since the displacement \(A-A_0\) vanishes. In Chart 2 (high-abundance tokens), species attribution is zero by construction under the baseline \(S'=S\); all signed evidence therefore resides in the abundance source, which separates these species into IBD-supporting and health-supporting contributions.
+     }
+     \label{fig:attention_vs_ig_zero_abundance}
+\end{figure}
+
+Figure~\ref{fig:clinical_polarity_comparison} compares top species rankings after excluding species in the bottom 5\% of observed abundance. The remaining species scores are aggregated across all true positive and true negative samples showing \texttt{[CLS]} attention weights and IG. This shows species that consistently receive the highest attention mass, as well as species that consistently have the largest positive or negative IG aggregated.
+% Attention gives a single unsigned ranking. IG separates species-abundance tokens into positive evidence increasing the IBD--Healthy margin and negative evidence decreasing it. This is the central explainability improvement over \texttt{[CLS]} attention weights:  the method does not merely rank attended microbes, but assigns directionality to their contribution to the disease-versus-health decision. 
+
+\begin{figure}[H]
+     \centering
+
+     \begin{subfigure}[b]{0.282\textwidth}
+         \centering
+         \includegraphics[width=\textwidth]{images/Attn-top-10.png}
+         \label{fig:attention_top10}
+     \end{subfigure}
+     \hfill
+     \begin{subfigure}[b]{0.33\textwidth}
+         \centering
+         \includegraphics[width=\textwidth]{images/top_net_species.png}
+         \label{fig:ibd_driver}
+     \end{subfigure}
+     \hfill
+     \begin{subfigure}[b]{0.339\textwidth}
+         \centering
+         \includegraphics[width=\textwidth]{images/bottom_net_species.png}
+         \label{fig:health_driver}
+     \end{subfigure}
+
+     \caption{
+     Top species rankings for IBD classification. Left: species receiving the highest \texttt{[CLS]} attention. Center: species with the largest positive mean IG attribution, increasing the IBD--Healthy logit margin. Right: species with the largest negative mean IG attribution, decreasing that margin and supporting the healthy class. The two species receiving the most attention mass, \textit{Staphylococcus epidermidis} and \textit{Collinsella massiliensis}, both carry negative IG attribution, placing them among the strongest health-supporting species rather than among the IBD drivers. This pattern is not confined to those two: four of the fifteen highest-attention species also rank among the fifteen strongest health drivers, while only one ranks among the strongest IBD drivers. The classifier emits a logit for each class and IG attributes their difference, so the sign of an IG score states which class a species' abundance supports. \texttt{[CLS]} attention is nonnegative and normalized, so a large weight establishes only that the model uses a token, not which of the two classes that use favors.
+     }
+     \label{fig:clinical_polarity_comparison}
+\end{figure}
+
+\subsection{Per-sample relationship between attention and IG polarity}
+\label{sec:per_sample_attention}
+
+Figure~\ref{fig:clinical_polarity_comparison} aggregates attention and IG across samples. Such an aggregate can mix samples in which a species supports the model's decision with samples in which it opposes it. Attention weights and IG scores also have a different scale in each sample. The relationship between attention and polarity is therefore examined within each inference. \texttt{[CLS]} attention and IG were recorded for all 7,496 samples, and the two were compared species by species within each sample.
+
+IG is signed relative to the IBD--Healthy margin, so the meaning of its sign depends on the class the model predicts. For species \(i\) in a sample, we define the support score
+\[
+s_i =
+\begin{cases}
+\phantom{-}IG_i & \text{if the model predicts IBD,}\\
+-IG_i & \text{if the model predicts Healthy,}
+\end{cases}
+\]
+so that \(s_i>0\) when the species' abundance pushes toward the model's own decision and \(s_i<0\) when it pushes against it. Its magnitude \(|s_i|=|IG_i|\) measures how strongly the species moves the decision, in either direction. Because \(s\) is defined by the prediction rather than the label, it also applies to misclassified samples. Only present species are compared, since absent species receive exactly zero IG.
+
+For each sample, we computed the Spearman correlation between attention \(\alpha_i\) and \(s_i\), and between \(\alpha_i\) and \(|s_i|\). Spearman correlation uses within-sample ranks, so each sample's scale drops out and the correlations can be compared across samples. Attention was taken from three sources: the mean over all layers and heads, as used for interpretation in BiomeGPT \cite{biomegpt2026}; the mean over the last layer's heads; and each last-layer head separately. Samples with at least 10 present species were included: 3,367 true positives, 3,910 true negatives, 28 false positives and 85 false negatives.
+
+\begin{figure}[H]
+     \centering
+     \includegraphics[width=\textwidth]{images/per_sample_spearman_box.png}
+     \caption{Per-sample Spearman correlation between \texttt{[CLS]} attention \(\alpha\) and the support score \(s\) (top) or its magnitude \(|s|\) (bottom), over each sample's present species. There is one correlation per sample. Boxes show the quartiles, whiskers the 5th--95th percentiles, and black lines the median. Heads 0--7 are those of the last layer. Samples with at least 10 present species are included; the legend gives the number of samples per outcome.}
+     \label{fig:per_sample_spearman}
+\end{figure}
+
+Attention averaged over all layers and heads follows the magnitude of the evidence but not its direction (Figure~\ref{fig:per_sample_spearman}). Its median correlation with \(|s|\) is 0.43 for true positives and 0.40 for true negatives, and the correlation is positive in more than 99\% of samples. Its median correlation with signed \(s\) is only 0.06 and 0.13. Misclassified samples show the same pattern: the median correlation with \(|s|\) is 0.41 for false positives and 0.36 for false negatives, positive in every sample, while the correlation with \(s\) is \(-0.05\) and \(0.09\). Last-layer attention follows neither quantity consistently. Its head mean has median correlations of 0.12 or less, and the individual heads have medians between \(-0.24\) and \(0.25\), the largest of which occur only in true positives.
+
+Figure~\ref{fig:pooled_attn_vs_s} shows the same relationship for every present species of every correctly classified sample. To place samples on a common scale, each species' support score is divided by the sample's mean \(|s|\), and its attention by the sample's mean attention over present species, so that 1 marks the sample's average species on both axes. For the all-layer mean, median attention is lowest for species near \(s=0\) and rises on both sides. Species that push strongly toward the decision and species that push strongly against it both receive more attention than species with little effect, and the two arms are nearly symmetric. Except for head 0 in true positives, the last-layer median lines are flat. \texttt{[CLS]} attention therefore indicates which species carry large evidence, but the direction of that evidence is not recoverable from attention and must be read from the signed attribution.
+
+\begin{figure}[H]
+     \centering
+     \includegraphics[width=\textwidth]{images/pooled_attn_vs_s_hexbin.png}
+     \caption{\texttt{[CLS]} attention against the support score \(s\) for all present species of all correctly classified samples with at least 10 present species (496,218 species), in per-sample relative units: \(s\) divided by the sample's mean \(|s|\) (asinh scale), and attention divided by the sample's mean attention over present species (log scale). Gray shows density. Lines show the median attention in 30 bins of \(s\), each holding an equal share of all points, separately for true positives and true negatives. Attention below 0.001 times the sample mean is drawn on the bottom row.}
+     \label{fig:pooled_attn_vs_s}
+\end{figure}
+
+\subsection{Path-Averaged Abundance Sensitivity}
+
+The main comparison in this work is between \texttt{[CLS]} attention and full Integrated Gradients attribution. Attention ranks fused tokens by unsigned attention mass, while IG assigns signed, displacement-weighted evidence to abundance movement along a baseline to input path. Once this IG path is defined, we can also inspect the non-displacement-weighted term inside IG as a complementary sensitivity diagnostic.
+
+For the abundance source,
+\[
+\mathrm{IG}_{A}
+=
+(A-A_0) \odot G_A,
+\qquad
+G_A =
+\int_0^1
+\frac{\partial F(S,A_\alpha)}{\partial A}
+\, d\alpha,
+\]
+where
+\[
+A_\alpha = A_0 + \alpha(A-A_0).
+\]
+The full IG score \(\mathrm{IG}_A\) measures displacement-weighted contribution and satisfies completeness up to numerical integration error. The term \(G_A\), by contrast, omits the displacement multiplier and therefore should not be interpreted as a complete attribution score. This distinction follows the local/global distinction in gradient-based attribution methods discussed by Ancona et al. \cite{ancona2018towards}: Integrated Gradients averages gradients along a baseline to input path, while completeness depends on the full attribution summing to the output difference \(F(S,A) - F(S',A_0)\).
+
+I report \(G_A\) as a complementary abundance-sensitivity diagnostic. Unlike endpoint saliency, \(G_A\) is still averaged along the same baseline-to-input path used by IG. However, because it is not multiplied by \(A-A_0\), it asks a different question: which abundance sources is the model most sensitive to per unit movement in abundance-embedding space? This can highlight species whose abundance branch has high signed model sensitivity even when their observed abundance displacement is small. In this sense, \(G_A\) provides another source-level signal unavailable from \texttt{[CLS]} attention: attention can rank fused tokens, but it does not measure signed sensitivity to abundance movement.
+
+\begin{figure}[H]
+     \centering
+     \begin{subfigure}[b]{0.4\textwidth}
+         \centering
+         \includegraphics[width=\textwidth]{images/ibd_unit_sensitivity.png}
+         \label{fig:ibd_unit}
+     \end{subfigure}
+     \hfill
+     \begin{subfigure}[b]{0.4\textwidth}
+         \centering
+         \includegraphics[width=\textwidth]{images/health_unit_sensitivity.png}
+         \label{fig:health_unit}
+     \end{subfigure} 
+
+     \caption{
+     Top species ranked by path-averaged abundance sensitivity \(G_A\). Full IG attribution is the product \((A-A_0)\odot G_A\), so a species can rank highly simply because its observed abundance lies far from baseline: the displacement factor scales attribution with abundance, and abundant species are favoured accordingly. \(G_A\) removes that factor and retains only the gradient averaged along the same baseline-to-input path, measuring the change in the IBD--Healthy logit margin per unit of abundance movement. Left: species with the largest positive sensitivity, increasing the margin per unit moved. Right: species with the largest negative sensitivity, decreasing it. Because this ranking is independent of observed abundance, it identifies species to whose abundance the model is highly sensitive but which are present in small quantity, and which full IG therefore ranks lower or omits entirely (Figure~\ref{fig:clinical_polarity_comparison}). These are diagnostics rather than attributions: lacking the displacement factor, they do not satisfy completeness.
+     }
+     \label{fig:unit_sensitivity}
+\end{figure}
+
+\subsection{Abundance--Attribution Response Profiles}
+
+Beyond producing signed species rankings, IG allows attribution to be examined as a function of observed abundance. This provides a second advantage over \texttt{[CLS]} attention: attention ranks fused tokens, but it does not directly show how increasing or decreasing abundance changes the model's disease--health evidence for a given species.
+
+Figure~\ref{fig:abundance_attribution_profiles} plots \(IG_A\) attribution against observed abundance for individual species. The x-axis is the discrete binned abundance value, and the y-axis is the \(IG_A\) score for the IBD--Healthy logit contrast. Positive values increase the IBD margin, while negative values decrease it and support the healthy class.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=1\textwidth]{images/dosage-decision.png}
+\caption{
+Abundance--attribution response profiles for four species. Each point represents one true positive or true negative sample. Larger attribution magnitudes at higher abundance levels are expected from the IG displacement factor \(A-A_0\): larger movement from baseline permits larger positive or negative attribution. Variation within the same abundance bin reflects sample level differences in path-averaged sensitivity, suggesting that the model's response to a species can depend on the surrounding microbiome context.
+}
+\label{fig:abundance_attribution_profiles}
+\end{figure}
+
+The profiles show that abundance is not always treated as a linear or monotonic signal. Some species have consistently positive or negative attribution across abundance levels, while others show mixed behavior. This is information that a single unsigned attention score cannot provide: IG separates whether the model uses abundance as evidence for IBD or as evidence for healthy classification, and how that evidence changes across abundance regimes.
+
+First-order IG identifies abundance regimes where a species contributes strongly to the model's IBD--Healthy margin, but it does not identify which other species may be modulating that response. The variation within abundance bins suggests that the attribution assigned to one species may depend on the broader microbiome context. This motivates a second-order extension for studying abundance--abundance interactions.
+
+A natural second-order extension is grouped abundance--abundance interaction attribution exposing community rules. Let \(A_i \in \mathbb{R}^H\) denote the abundance embedding for species \(i\), let \(A'\) be the abundance baseline, and let
+\[
+\Delta A_i = A_i - A'_i.
+\]
+Following Integrated Hessians \cite{janizek2020explaining}, for \(i \neq j\), a token-level interaction score between species \(i\) and species \(j\) can be written as
+\[
+\Gamma^A_{i,j}
+=
+\Delta A_i^\top
+\left[
+\int_0^1
+\int_0^1
+\alpha\beta\,
+\frac{
+\partial^2 F\!\left(S, A' + \alpha\beta(A-A')\right)
+}{
+\partial A_i \partial A_j
+}
+\, d\alpha\, d\beta
+\right]
+\Delta A_j .
+\]
+
+Here, \(\partial^2 F / \partial A_i \partial A_j\) is the Hessian block between the abundance embeddings of species \(i\) and \(j\). This block measures how the model's sensitivity to the abundance of species \(i\) changes under infinitesimal changes to the abundance of species \(j\), and equivalently how species \(i\) modulates sensitivity to species \(j\) when the Hessian is symmetric. The left and right multiplication by \(\Delta A_i\) and \(\Delta A_j\) converts this coordinate-level Hessian block into a displacement-weighted token-level interaction score. Thus, \(\Gamma^A_{i,j}\) estimates the net interaction between moving species \(i\) and species \(j\) from their baseline abundances to their observed abundances along the IG path.
+
+Because the Hessian can vary along the path, \(\Gamma^A_{i,j}\) should be interpreted as a path-averaged net interaction. A positive score indicates that the joint abundance movement tends to increase the IBD--Healthy logit contrast beyond the corresponding first-order effects, while a negative score indicates suppressive or health-supporting interaction. As in first-order interactions, if the interaction changes sign across abundance regimes, these effects may partially cancel in the integrated score; abundance-abundance interaction profiles are left as future work.
+
+\section{Discussion and Limitations}
+
+This study is not a clinical generalization benchmark. The reported validation accuracy establishes only that the model learned an IBD-discriminative signal suitable for attribution analysis; it should not be interpreted as evidence of clinical generalization. Evaluating broader microbiome generalization would require study-level holdout splits, as in Medearis et al. \cite{biomegpt2026}, as well as downstream validation through in silico and in vivo experiments.
+
+Attribution should also not be interpreted as biological causality. The scores reported here are model-inferred evidence: they describe how the trained model uses species-abundance tokens to distinguish IBD from healthy samples. These patterns may suggest candidate disease-associated or health-associated species-abundance regimes, but causal claims require external validation through independent cohorts, perturbation experiments, and biological follow-up.
+
+A limitation of standard IG is that it collapses the entire baseline to input path into one net attribution score. This is useful for completeness, but it can obscure conditional abundance-sensitivity structure. If the model's sensitivity to a species changes sign along the path from zero abundance to observed abundance, positive and negative regions may partially cancel in the final IG value. This does not invalidate the attribution; it means the score should be interpreted as net signed evidence over the chosen path.
+
+The abundance--attribution response profiles partly address this issue by showing how attribution varies across observed abundance bins. Species with wide variation within the same abundance may indicate modulation by the surrounding sample-specific microbiome context. A natural extension is path-resolved attribution: instead of immediately integrating over all \(\alpha\), one can retain the sequence of path gradients
+\[
+g_A(\alpha)
+=
+\frac{\partial F(S,A_\alpha)}{\partial A}
+\]
+or compute segmented IG over subintervals \([u,v]\):
+\[
+IG_A^{[u,v]}
+=
+(A_v-A_u)\odot
+\int_u^v
+\frac{\partial F(S,A_\alpha)}{\partial A}
+\,d\alpha.
+\]
+This would allow the model's signed abundance response to be studied across abundance levels, identifying where a species switches from IBD supporting to health supporting evidence, or where its effect is concentrated. Such path-resolved profiles may be useful for discovering conditional abundance rules, but they should be interpreted as diagnostics rather than replacements for full IG completeness over the baseline to input path.
+
+This work studies only first-order attribution. First-order IG identifies species-abundance contributions to the IBD--Healthy margin, but it does not identify whether one species-abundance changes the model's sensitivity to another. Grouped Integrated Hessians \cite{janizek2020explaining} provide a natural future direction: instead of materializing an infeasible \((SH)\times(SH)\) Hessian over all species and embedding coordinates, coordinate-level interactions could be contracted into species-level abundance--abundance scores. This would allow analysis of whether the abundance of species \(j\) modulates the model's response to species \(i\). As in first-order IG, if the interaction changes sign across abundance regimes, these effects may partially cancel in the integrated score; abundance-conditioned interaction profiles are left as future work.
+
+Finally, the current implementation computes IG in abundance-embedding space. A tokenizer-aware path through the learned abundance encoder may be worth exploring in future work, but the present study focuses on comparing signed IG attribution against unsigned \texttt{[CLS]} attention.
+
+\section{Conclusion}
+This work shows that \texttt{[CLS]} attention weights are insufficient for explaining BiomeGPT-style microbiome decisions. It ranks fused species--abundance tokens, but cannot distinguish polarity \cite{liu2022rethinking} between evidence supporting IBD from evidence supporting health. It cannot isolate the effects of source inputs that compose a token on the model output prediction.
+
+Integrated Gradients addresses this limitation by attributing the logit contrast
+\[
+z_{\mathrm{IBD}}-z_{\mathrm{Healthy}}.
+\]
+Positive attribution supports IBD, while negative attribution supports healthy classification. The source-derived baseline
+\[
+T'=S+A_0
+\]
+preserves species identity and attributes the change from zero to observed abundance, giving fused-token IG a direct biological interpretation.
+
+Empirically, IG reveals directional evidence and abundance--attribution response patterns unavailable from attention rankings alone. Because BiomeGPT is pretrained on large microbiome datasets and then adapted to disease-specific tasks, these attributions may also help probe how reusable microbial structure learned during pretraining is expressed and specialized during fine-tuning.
+
+Overall, \texttt{[CLS]} attention weights remain useful for describing internal representation structure, but fusion-aware IG provides a stronger basis for understanding how observed microbial abundances influence the model's disease--health decision.
+
+{
+\small
+\bibliographystyle{plainnat}
+\bibliography{references}
+}
+\end{document}

@@ -1,0 +1,191 @@
+% =====================================================================
+% Draft additions, 2026-12-22: baseline comparison and [CLS] attention vs IG
+%
+% Source data: attn_ig_per_sample.jsonl, from
+%   src/token_source_attributor/experiments/attn_ig_per_sample.py (commit 2697e53),
+%   run on all 7,496 samples (NVIDIA A100), analysed in visualizations.ipynb (sections 1-3).
+% Figure: images/attn_vs_ig_support.png
+%
+% main.tex does not \input this file. Paste each block where its header says.
+% Blocks:
+%   (0) Problem Setup: tokenizer equation (adds the per-source LayerNorms)
+%   (1) Experiments: replaces the "Two choices of baseline were compared ..." paragraph
+%   (2) Experiments: facts to check in the existing text
+%   (3) Results: one sentence for the zero-abundance attention paragraph
+%   (4) Results: new subsection, [CLS] attention vs IG (table + figure)
+%   (5) references.bib: three new entries
+% =====================================================================
+
+
+% ---------------------------------------------------------------------
+% (0) Problem Setup > Feature tokenizer.
+%     Replace the tokenizer equation. The implementation layer-normalizes each
+%     source before the sum (models/biomgpt.py, compose_token_embedding), and the
+%     baseline comparison in (1) depends on it.
+%     Note: the IG section writes T = S + A. With the LayerNorms, the attributions in
+%     this paper are taken with respect to the un-normalized S and A; block (1), last
+%     paragraph, says so.
+% ---------------------------------------------------------------------
+\begin{equation}
+    \mathbf{t}_i
+    =
+    \mathrm{LN}_{ID}\bigl(\mathrm{Embed}_{ID}(s_i)\bigr)
+    +
+    \mathrm{LN}_{AB}\bigl(\mathrm{MLP}_{AB}(a_i)\bigr),
+\end{equation}
+where each source has its own LayerNorm, so that identity and abundance enter the sum on the same scale.
+
+
+% ---------------------------------------------------------------------
+% (1) Experiments. Replaces the whole paragraph that begins
+%     "Two choices of baseline were compared: ..." and ends
+%     "... is left for future work."
+% ---------------------------------------------------------------------
+\paragraph{Baseline comparison.}
+To compare baselines systematically, IG was computed for five candidates on a random subset of 752 samples (10\% of the cohort), with the same integration settings throughout: Gauss--Legendre quadrature with 150 steps and target \(F = z_{\mathrm{IBD}} - z_{\mathrm{Healthy}}\). Because LayerNorm is invariant to the scale of its input, a zero baseline placed before normalization does not remove the signal; it only rescales it. All candidates were therefore defined on the normalized source embeddings, where \(T'=\mathbf{0}\) is a genuine all-zero fused token. The candidates were the all-zero fused token; the species embedding alone (\(S'=S\), \(A'=\mathbf{0}\)); the proposed source-derived baseline (\(S'=S\), \(A'=A_0\)); and two population-mean baselines, \(A'=\mathrm{MLP}_{AB}(\mu)\), where \(\mu\) is each species' mean abundance bin over the training split, either over all samples or over healthy samples only. The population means play the role of the background reference used by SHAP \cite{lundberg2017unified} and Expected Gradients \cite{erion2021improving}. For each sample, the convergence error
+\[
+\delta = \sum_k IG_k - \bigl(F(x)-F(x')\bigr)
+\]
+measures how much of the margin change the attributions fail to account for. Table~\ref{tab:baseline_delta} reports its distribution.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Integrated Gradients convergence error by baseline, on a random subset of 752 samples (150 Gauss--Legendre steps). \(F(x')\) is the baseline's IBD--Healthy logit margin. It is the same for every sample, because no baseline depends on the input. \(p_{\mathrm{IBD}}(x')\) is the corresponding probability. The mean baselines use \(A'=\mathrm{MLP}_{AB}(\mu)\). p95: 95th percentile. Relative error is \(|\delta|/|F(x)-F(x')|\).}
+\label{tab:baseline_delta}
+\begin{tabular}{lrrrrrr}
+\toprule
+Baseline & \(F(x')\) & \(p_{\mathrm{IBD}}(x')\) & median \(|\delta|\) & p95 \(|\delta|\) & max \(|\delta|\) & median rel. \\
+\midrule
+All-zero token, $T'=\mathbf{0}$ & $-5.24$ & $0.0053$ & $1.05\times10^{-4}$ & $6.32\times10^{-3}$ & $0.10$ & $4.94\times10^{-5}$ \\
+Species only, $A'=\mathbf{0}$ & $-2.08$ & $0.11$ & $1.08\times10^{-4}$ & $8.72\times10^{-3}$ & $0.28$ & $2.13\times10^{-5}$ \\
+\textbf{Source-derived, $\boldsymbol{A'=A_0}$ (ours)} & $+1.42$ & $0.80$ & $7.27\times10^{-6}$ & $\mathbf{4.41\times10^{-5}}$ & $\mathbf{0.075}$ & $\mathbf{1.14\times10^{-6}}$ \\
+Train mean, $\mu_{\mathrm{train}}$ & $-6.28$ & $0.0019$ & $6.68\times10^{-6}$ & $9.31\times10^{-3}$ & $0.20$ & $5.14\times10^{-6}$ \\
+Healthy mean, $\mu_{\mathrm{healthy}}$ & $-7.16$ & $0.00078$ & $7.15\times10^{-6}$ & $2.75\times10^{-2}$ & $1.15$ & $6.34\times10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The source-derived baseline gives the most stable error. Its median is on par with the population-mean baselines, but its 95th-percentile \(|\delta|\) is more than 100 times smaller than that of every alternative, and it behaves the same in both classes: median \(|\delta|\) is \(8.1\times10^{-6}\) for true positives and \(6.7\times10^{-6}\) for true negatives. The population-mean baselines match its median only because the model scores them like a healthy sample. For true negatives, the margin change they must explain is under one logit (medians 0.8 and 0.5), so their error is trivially small. For true positives, whose path crosses the decision boundary (a median change of about 13 logits), their median error rises to \(1.5\times10^{-4}\) and \(2.8\times10^{-4}\), and their 95th percentile to 0.025 and 0.080.
+
+Convergence error shows only that the attributions are computed accurately; the case for the baseline rests on what it represents. Under \(A'=A_0\), an absent species has identical input and baseline tokens, so it receives exactly zero attribution. Every baseline token is also one the model receives, for absent species, in every sample. The alternatives lack both properties:
+\begin{itemize}
+    \item The all-zero and species-only tokens never occur in the data.
+    \item The population means are fractional abundance bins that the abundance encoder never saw during training.
+    \item Because 1,137 of the 1,662 species have a nonzero healthy mean, a species missing from a sample would receive attribution for its absence.
+\end{itemize}
+No candidate is output-neutral. The model scores the empty-abundance baseline as mildly IBD (\(p_{\mathrm{IBD}}=0.80\)), between the true negatives and true positives (median margins \(-6.7\) and \(+6.6\)). Attribution signs are therefore relative to an empty microbiome that the model already leans toward IBD. As a result, 64 of 3,409 true positives have net negative attribution, because their margin lies below the baseline's.
+
+The attributions reported in the rest of this paper use the same endpoints, \(T'=S+A_0\) and \(T=S+A\), but interpolate the abundance embedding before its normalization. The endpoints and completeness are unchanged, but the interpolation path, and therefore how the margin is split across tokens, can differ from the path in normalized space. Over all 7,496 samples, the median relative error of these attributions is \(1.3\times10^{-4}\) (95th percentile \(3.6\times10^{-3}\)). The largest value, 0.86, occurs for one true positive whose margin lies within 0.08 logits of the baseline's, so there is almost no margin change to explain.
+
+
+% ---------------------------------------------------------------------
+% (2) Experiments: facts to check in the existing text (not paste-in text)
+%   - "validation accuracy of approximately 0.93": recomputed on the reproduced
+%     90/10 split (seed 42): accuracy 0.939, cross-entropy 0.212 (750 samples).
+%   - "8,000 samples, with 4,000 IBD samples and 4,000 healthy samples":
+%     classifier_stool_binned.tsv has 7,496 samples (4,000 healthy, 3,496 IBD).
+%   - "All training and attribution experiments were run on NVIDIA H100 GPUs":
+%     this attribution run was on an NVIDIA A100 (Colab).
+%   - Results, first sentence, "Across 7,382 evaluated samples": the TP+TN count
+%     is 7,381 (3,409 TP + 3,972 TN).
+% ---------------------------------------------------------------------
+
+
+% ---------------------------------------------------------------------
+% (3) Results. Append to the paragraph that begins
+%     "This distinction is especially visible for zero-abundance tokens."
+% ---------------------------------------------------------------------
+Across correctly classified samples, a median 51\% (interquartile range 42--60\%) of the \texttt{[CLS]} attention averaged over all layers and heads falls on absent species, and 90\% in the last layer. All of these species receive exactly zero attribution.
+
+
+% ---------------------------------------------------------------------
+% (4) Results. New subsection; place it after the
+%     "Abundance--Attribution Response Profiles" subsection (or wherever it fits).
+% ---------------------------------------------------------------------
+\subsection{Does \texttt{[CLS]} attention agree with IG?}
+\label{sec:attn_vs_ig}
+The comparisons above are qualitative. To measure the relationship directly, we compared \texttt{[CLS]} attention with IG species by species within each correctly classified sample: 3,387 true positives and 3,958 true negatives with at least five present species. For species \(i\), we define the support score
+\[
+s_i = \operatorname{sign}\bigl(F(x)\bigr)\, IG_i ,
+\]
+so that \(s_i>0\) when the species pushes toward the model's own decision and \(s_i<0\) when it pushes against it. Only present species are compared, because absent species receive exactly zero IG. Attention was taken from three sources: the mean over all layers and heads, as used for interpretation in BiomeGPT \cite{biomegpt2026}; the mean over the last layer's heads; and each last-layer head separately.
+
+Neither quantity shares a scale across samples. IG sums to each sample's own margin change, and the attention a sample's present species receive depends on how many of them there are. We therefore compare the two within each sample, using Spearman rank correlation, and report the median across samples. Correlation with \(|s|\) measures agreement on importance. To measure agreement on direction, we use a direction score \(D\), computed in four steps:
+\begin{enumerate}
+    \item Within each sample, convert attention and \(|s|\) to percentiles.
+    \item Pool the species across samples and group them into deciles of \(|s|\).
+    \item In each decile, compute the probability that a supporting species receives more attention than an opposing one.
+    \item Average over deciles, weighting each by its number of supporting--opposing pairs.
+\end{enumerate}
+\(D=0.5\) means that attention does not distinguish supporting from opposing species of equal importance.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Per-sample agreement between \texttt{[CLS]} attention \(\alpha\) and IG support \(s\) for correctly classified samples (TP \(n=3{,}387\), TN \(n=3{,}958\)). \(\rho\): median per-sample Spearman correlation. \(D\): direction score; 0.5 means attention does not distinguish supporting from opposing species of equal \(|s|\).}
+\label{tab:attn_vs_ig}
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{2}{c}{\(\rho(\alpha,|s|)\)} & \multicolumn{2}{c}{\(\rho(\alpha,s)\)} & \multicolumn{2}{c}{\(D\)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Attention source & TP & TN & TP & TN & TP & TN \\
+\midrule
+All layers \& heads, mean & $0.43$ & $0.40$ & $0.06$ & $0.13$ & $0.49$ & $0.53$ \\
+Last layer, head mean & $0.08$ & $0.01$ & $0.04$ & $0.02$ & $0.51$ & $0.52$ \\
+\midrule
+Last layer, head 0 & $0.25$ & $-0.08$ & $0.11$ & $0.05$ & $0.53$ & $0.54$ \\
+Last layer, head 1 & $0.19$ & $0.07$ & $0.10$ & $0.07$ & $0.53$ & $0.53$ \\
+Last layer, head 2 & $-0.03$ & $-0.06$ & $-0.01$ & $-0.03$ & $0.50$ & $0.50$ \\
+Last layer, head 3 & $-0.04$ & $-0.13$ & $0.02$ & $-0.05$ & $0.51$ & $0.50$ \\
+Last layer, head 4 & $-0.06$ & $-0.06$ & $-0.01$ & $-0.04$ & $0.50$ & $0.49$ \\
+Last layer, head 5 & $-0.24$ & $-0.04$ & $-0.05$ & $-0.06$ & $0.49$ & $0.48$ \\
+Last layer, head 6 & $-0.04$ & $-0.10$ & $0.02$ & $0.01$ & $0.51$ & $0.52$ \\
+Last layer, head 7 & $-0.23$ & $0.03$ & $-0.11$ & $-0.04$ & $0.47$ & $0.48$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+     \centering
+     \includegraphics[width=\textwidth]{images/attn_vs_ig_support.png}
+     \caption{\texttt{[CLS]} attention against IG support for all present species of all correctly classified samples. (a) Attention averaged over all layers and heads, against the support score \(s\). Both axes are relative to the sample's own average species, so that samples on different scales share the axes. Gray shows species density; the lines show the median attention in bins of \(s\). Attention rises with \(|s|\) on both sides of zero, so it follows importance but not direction. (b) Direction score \(D\) for each attention source. Every source lies within 0.04 of chance (0.5).}
+     \label{fig:attn_vs_ig_support}
+\end{figure}
+
+Attention averaged over all layers and heads agrees with IG on importance. The median per-sample correlation with \(|s|\) is 0.43 for true positives and 0.40 for true negatives, and the correlation is positive in more than 99\% of samples. It does not agree on direction. The direction score is 0.49 for true positives and 0.53 for true negatives: close to chance, and on opposite sides of it in the two classes. The correlation with signed \(s\) is also small (0.06 and 0.13). Figure~\ref{fig:attn_vs_ig_support}a shows the pattern: attention rises with \(|s|\) on both sides of zero. Among species of equal importance, attention does not distinguish those that support the decision from those that oppose it.
+
+Last-layer attention agrees less on importance, with median correlations of 0.08 and 0.01. No single head encodes direction: direction scores range from 0.47 to 0.54. Heads 0 and 1 lean slightly toward supporting species and heads 5 and 7 toward opposing ones, and the two tendencies cancel in the head mean (0.51 and 0.52). The same values hold on the 750 held-out validation samples alone: the all-layer correlation with \(|s|\) is 0.43 and 0.40, and the direction score is 0.49 and 0.52.
+
+These results quantify the limitation argued in the introduction. \texttt{[CLS]} attention, as commonly averaged, identifies which species matter to the decision but not which way they push it. Signed attribution supplies that direction.
+
+
+% ---------------------------------------------------------------------
+% (5) references.bib: add these entries
+% ---------------------------------------------------------------------
+% @inproceedings{lundberg2017unified,
+%   title     = {A Unified Approach to Interpreting Model Predictions},
+%   author    = {Lundberg, Scott M. and Lee, Su-In},
+%   booktitle = {Advances in Neural Information Processing Systems},
+%   volume    = {30},
+%   year      = {2017}
+% }
+%
+% @article{erion2021improving,
+%   title   = {Improving performance of deep learning models with axiomatic attribution priors and expected gradients},
+%   author  = {Erion, Gabriel and Janizek, Joseph D. and Sturmfels, Pascal and Lundberg, Scott M. and Lee, Su-In},
+%   journal = {Nature Machine Intelligence},
+%   volume  = {3},
+%   pages   = {620--631},
+%   year    = {2021}
+% }
+%
+% @article{sturmfels2020visualizing,
+%   title   = {Visualizing the Impact of Feature Attribution Baselines},
+%   author  = {Sturmfels, Pascal and Lundberg, Scott and Lee, Su-In},
+%   journal = {Distill},
+%   year    = {2020},
+%   doi     = {10.23915/distill.00022}
+% }
+% (sturmfels2020visualizing is optional: cite it where the paper discusses baseline choice.)
