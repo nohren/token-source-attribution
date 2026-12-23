@@ -28,6 +28,10 @@ Baseline comparison (optional, a deterministic subset of samples)
                           over the train split, zeros included, not rounded
         s_mlp_mu_healthy  as above, healthy (label 0) train samples only
     The <cls> position is identical to the input in every baseline.
+    With --comparison-token-ig the per-token IG of every comparison baseline is
+    kept too: tokens.ig_comparison[name] (present species, same order as
+    tokens.ig) and baseline_comparison[name].absent_ig_sum (IG summed over the
+    absent species, which is nonzero for the mu baselines).
 
 Splits
     The classifier was trained on a 90/10 random_split (seed 42) of the same
@@ -41,6 +45,14 @@ Usage (from the repo root)
     python -m token_source_attributor.experiments.attn_ig_per_sample \\
         --out /tmp/attn_ig_smoke.jsonl --overwrite --limit 8 --sample-step 937 \\
         --batch-size 4 --internal-batch-size 8 --baseline-fraction 0.5 --check
+
+    Pre-LN vs post-LN agreement run: the primary IG (pre-LN, S+MLP(0)) and the
+    post-LN S+MLP(0) IG, token by token, for the comparison subset only (the
+    same ~10% random samples as the baseline table, plus every misclassified
+    sample). Every sample still gets a forward pass, to find the misclassified.
+    python -m token_source_attributor.experiments.attn_ig_per_sample \\
+        --out results/preln_postln_agreement.jsonl --baselines s_mlp0 \\
+        --baseline-fraction 0.1 --subset-only --comparison-token-ig
 
     Rerun with --resume after an interruption: finished samples are skipped and
     an unfinished last line is dropped.
@@ -290,7 +302,8 @@ def baseline_subset_reason(sample_number, misclassified, args):
 
 # ---------------------------------------------------------------- records
 
-def build_record(i, batch, split, probs, logits, cls_rows, token_ig, primary, comparison, reasons):
+def build_record(i, batch, split, probs, logits, cls_rows, token_ig, primary, comparison, reasons,
+                 comparison_tokens=None):
     sample_number = int(batch["sample_number"][i])
     label = int(batch["label"][i])
     pred = int(probs[i].argmax())
@@ -345,12 +358,26 @@ def build_record(i, batch, split, probs, logits, cls_rows, token_ig, primary, co
     if reasons[i] is not None:
         record["baseline_subset"] = reasons[i]
         record["baseline_comparison"] = comparison[i]
+        if comparison_tokens:
+            record["tokens"]["ig_comparison"] = {}
+            for name, values in comparison_tokens[i].items():
+                record["tokens"]["ig_comparison"][name] = rl(values[present])
+                record["baseline_comparison"][name]["absent_ig_sum"] = rs(values[absent].sum())
     return record
+
+
+def subset_batch(batch, keep):
+    """The rows `keep` (a list of positions) of a collated batch: tensors and lists."""
+    return {
+        key: value[keep] if torch.is_tensor(value) else [value[i] for i in keep]
+        for key, value in batch.items()
+    }
 
 
 # ---------------------------------------------------------------- checks
 
-def run_checks(model, batch_tensors, logits, cls_rows, token_ig, primary, device):
+def run_checks(model, batch_tensors, logits, cls_rows, token_ig, primary, device,
+               comparison=None, comparison_tokens=None):
     """Consistency checks for --check (smoke tests). Returns a list of failures."""
     species_ids, bins, mask, labels = batch_tensors
     failures = []
@@ -382,6 +409,17 @@ def run_checks(model, batch_tensors, logits, cls_rows, token_ig, primary, device
         "IG on absent species": 0.0,
         "IG forward vs logit margin": 1e-3,
     }
+    absent = bins.cpu().numpy() == 0
+    for i, per_baseline in (comparison_tokens or {}).items():
+        for name, values in per_baseline.items():
+            key = f"token IG sum vs sum_attr ({name})"
+            diff = abs(values.sum() - comparison[i][name]["sum_attr"])
+            checks[key] = max(checks.get(key, 0.0), diff)
+            tolerances[key] = 1e-3
+            if name == "s_mlp0":
+                key = "post-LN s_mlp0 IG on absent species"
+                checks[key] = max(checks.get(key, 0.0), np.abs(values[absent[i]]).max(initial=0.0))
+                tolerances[key] = 1e-5
     for name, value in checks.items():
         ok = value <= tolerances[name]
         print(f"    check {'ok  ' if ok else 'FAIL'} {name}: max abs diff {value:.3g}")
@@ -425,6 +463,13 @@ def git_info():
         return None, None
 
 
+def selection_config(args):
+    selection = {"limit": args.limit, "sample_step": args.sample_step}
+    if args.subset_only:  # only when set, so files from earlier runs still resume
+        selection["subset_only"] = "baseline comparison subset (random fraction + misclassified)"
+    return selection
+
+
 def build_metadata(args, dataset, model, split, selected, baselines, mu, device):
     commit, dirty = git_info()
     backbone = model.backbone
@@ -439,7 +484,7 @@ def build_metadata(args, dataset, model, split, selected, baselines, mu, device)
         "checkpoint_path": args.checkpoint,
         "num_samples_dataset": len(dataset),
         "num_samples_selected": len(selected),
-        "selection": {"limit": args.limit, "sample_step": args.sample_step},
+        "selection": selection_config(args),
         "num_species": dataset.num_species,
         "n_layers": len(backbone.layers),
         "n_heads": backbone.layers[0].self_attn.num_heads,
@@ -480,6 +525,11 @@ def build_metadata(args, dataset, model, split, selected, baselines, mu, device)
                 "s_mlp_mu_healthy": "as s_mlp_mu_train, healthy (label 0) train samples only",
                 "cls": "the <cls> position is identical to the input in every baseline",
             },
+            "token_ig": (
+                "tokens.ig_comparison[name]: per-token IG (present species, order of tokens.ig); "
+                "baseline_comparison[name].absent_ig_sum: IG summed over absent species"
+                if args.comparison_token_ig else None
+            ),
             "subset": {
                 "fraction": args.baseline_fraction,
                 "include_all_misclassified": args.baseline_misclassified,
@@ -518,6 +568,10 @@ def parse_args(argv=None):
     parser.add_argument("--no-baseline-misclassified", dest="baseline_misclassified", action="store_false",
                         help="do not add every misclassified sample to the comparison subset")
     parser.add_argument("--baseline-salt", default="attn-ig-v1", help="salt for the subset hash")
+    parser.add_argument("--subset-only", action="store_true",
+                        help="IG and records only for the comparison subset; the rest get a forward pass only")
+    parser.add_argument("--comparison-token-ig", action="store_true",
+                        help="also store the per-token IG of every comparison baseline")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--resume", action="store_true", help="continue an existing output file")
     group.add_argument("--overwrite", action="store_true", help="replace an existing output file")
@@ -551,6 +605,8 @@ def main(argv=None):
     baselines = resolve_baselines(args.baselines)
     if args.baseline_fraction <= 0 and not args.baseline_misclassified:
         baselines = ()
+    if args.subset_only and not baselines:
+        raise SystemExit("--subset-only needs comparison baselines and a nonempty subset")
 
     dataset = BinnedMicrobiomeClassificationDataset(path=args.dataset)
     split = reproduce_train_val_split(len(dataset))
@@ -609,7 +665,8 @@ def main(argv=None):
     loader = DataLoader(IndexedDataset(dataset, to_run), batch_size=args.batch_size, shuffle=False)
     failures = []
     started = time.time()
-    finished = 0
+    finished = 0  # samples processed (forward pass at least)
+    written = 0   # records written
 
     for batch_index, batch in enumerate(loader):
         batch_start = time.time()
@@ -628,6 +685,25 @@ def main(argv=None):
         probs = torch.softmax(logits_cpu, dim=1).numpy()
         cls_rows = cls_rows_t.cpu().numpy()
 
+        labels = batch["label"].tolist()
+        preds = probs.argmax(axis=1).tolist()
+        reasons = [
+            baseline_subset_reason(int(n), labels[i] != preds[i], args) if baselines else None
+            for i, n in enumerate(batch["sample_number"].tolist())
+        ]
+        finished += len(reasons)
+        if args.subset_only:
+            keep = [i for i, reason in enumerate(reasons) if reason is not None]
+            if not keep:
+                continue
+            keep_t = torch.tensor(keep, device=device)
+            species_ids, bins, mask, mask_c = species_ids[keep_t], bins[keep_t], mask[keep_t], mask_c[keep_t]
+            species_emb, abundance_emb = species_emb[keep_t], abundance_emb[keep_t]
+            abundance_base = abundance_base[keep_t]
+            logits, probs, cls_rows = logits[keep], probs[keep], cls_rows[keep]
+            reasons = [reasons[i] for i in keep]
+            batch = subset_batch(batch, keep)
+
         # primary IG, S+MLP(0) in the pre-LN space
         (attr_species, attr_abundance), primary = run_ig(
             fwd_preln, (species_emb, abundance_emb), (species_emb, abundance_base), mask_c, args
@@ -636,13 +712,7 @@ def main(argv=None):
         del attr_species, attr_abundance
 
         # baseline comparison on the subset
-        labels = batch["label"].tolist()
-        preds = probs.argmax(axis=1).tolist()
-        reasons = [
-            baseline_subset_reason(int(n), labels[i] != preds[i], args) if baselines else None
-            for i, n in enumerate(batch["sample_number"].tolist())
-        ]
-        comparison = {}
+        comparison, comparison_tokens = {}, {}
         chosen = [i for i, reason in enumerate(reasons) if reason is not None]
         if chosen:
             chosen_t = torch.tensor(chosen, device=device)
@@ -651,17 +721,24 @@ def main(argv=None):
                 abundance_term = backbone.abundance_ln(abundance_emb[chosen_t])
             for name in baselines:
                 base = comparison_baseline(name, species_term, abundance_term, reference_terms)
-                _, stats = run_ig(fwd_postln, (species_term, abundance_term), base, mask_c[chosen_t], args)
+                attrs, stats = run_ig(fwd_postln, (species_term, abundance_term), base, mask_c[chosen_t], args)
+                if args.comparison_token_ig:
+                    tok = (attrs[0] + attrs[1]).cpu().double().sum(dim=-1)[:, 1:].numpy()
+                del attrs
                 for k, i in enumerate(chosen):
                     comparison.setdefault(i, {})[name] = completeness(stats, k)
+                    if args.comparison_token_ig:
+                        comparison_tokens.setdefault(i, {})[name] = tok[k]
 
         if args.check:
             failures += run_checks(
-                model, (species_ids, bins, mask, batch["label"]), logits, cls_rows, token_ig, primary, device
+                model, (species_ids, bins, mask, batch["label"]), logits, cls_rows, token_ig, primary, device,
+                comparison, comparison_tokens,
             )
 
         lines = [
-            json.dumps(build_record(i, batch, split, probs, logits, cls_rows, token_ig, primary, comparison, reasons))
+            json.dumps(build_record(i, batch, split, probs, logits, cls_rows, token_ig, primary, comparison,
+                                    reasons, comparison_tokens))
             + "\n"
             for i in range(len(batch["sample_number"]))
         ]
@@ -670,17 +747,17 @@ def main(argv=None):
             fh.flush()
             os.fsync(fh.fileno())
 
-        finished += len(lines)
+        written += len(lines)
         elapsed = time.time() - started
         eta = elapsed / finished * (len(to_run) - finished)
         print(
-            f"[batch {batch_index + 1}/{len(loader)}] {finished}/{len(to_run)} samples | "
+            f"[batch {batch_index + 1}/{len(loader)}] {finished}/{len(to_run)} samples, {written} written | "
             f"{time.time() - batch_start:.1f}s | ETA {dt.timedelta(seconds=int(eta))} | "
             f"median |delta| {np.median(np.abs(primary['delta'])):.2e} | comparison {len(chosen)}",
             flush=True,
         )
 
-    print(f"wrote {finished} samples to {args.out}")
+    print(f"wrote {written} samples to {args.out}")
     if failures:
         print(f"CHECKS FAILED: {sorted(set(failures))}")
         return 1
