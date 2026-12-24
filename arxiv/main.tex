@@ -395,7 +395,7 @@ corresponding medians of 0.06 and 0.13
 (Figure~\ref{fig:per_sample_spearman},
 Table~\ref{tab:summary}).
 
-\begin{figure}[htbp]
+\begin{figure}[t]
     \centering
     \includegraphics[width=\textwidth]
     {images/per_sample_spearman_box.png}
@@ -412,7 +412,7 @@ Table~\ref{tab:summary}).
     \label{fig:per_sample_spearman}
 \end{figure}
 
-\begin{table}[htbp]
+\begin{table}[t]
 \centering
 \small
 \caption{
@@ -465,7 +465,7 @@ relationship. Consequently, species strongly supporting
 and strongly opposing a prediction can both receive
 substantial attention.
 
-\begin{figure}[htbp]
+\begin{figure}[t]
     \centering
     \includegraphics[width=\textwidth]
     {images/pooled_attn_vs_s_hexbin_main.png}
@@ -500,69 +500,44 @@ Appendix~\ref{app:persample}.
 \subsection{Sample-specific interpretation of microbial evidence}
 \label{sec:res_species}
 
-Population-level rankings provide a convenient summary
-of the microbial species receiving the greatest attention
-or contributing most strongly, on average, to disease
-classification. However, aggregation can obscure
-substantial variation in predictive contributions
-across individual microbiomes.
-
-Figure~\ref{fig:clinical_polarity_comparison} compares
-species ranked by mean \texttt{[CLS]} attention and
-mean signed IG across correctly classified samples.
-Two particularly interesting examples are
-\textit{Roseburia} sp.\ CAG 303 and
-\textit{Bacteroides faecis}, which rank fifth and
-seventh in attention, respectively, yet appear among
-neither the fifteen strongest IBD-supporting nor the
-fifteen strongest healthy-supporting species by mean IG.
+Population-level rankings can obscure variation in
+predictive contributions across individual microbiomes.
+For example, \textit{Roseburia} sp.\ CAG 303 and
+\textit{Bacteroides faecis} rank fifth and seventh
+in mean attention, respectively, yet neither appears
+among the fifteen strongest IBD-supporting or
+healthy-supporting species by mean IG
+(Figure~\ref{fig:clinical_polarity_comparison}).
 
 \begin{figure}[H]
     \centering
-    \begin{subfigure}[b]{0.235\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]
-        {images/Attn-top-10.png}
-    \end{subfigure}
-    \hspace{0.02\textwidth}
-    \begin{subfigure}[b]{0.275\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]
-        {images/top_net_species.png}
-    \end{subfigure}
-    \hspace{0.02\textwidth}
-    \begin{subfigure}[b]{0.283\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]
-        {images/bottom_net_species.png}
-    \end{subfigure}
+    \includegraphics[height=0.30\textheight,keepaspectratio]
+    {images/Attn-top-10.png}
+    \hspace{0.01\textwidth}
+    \includegraphics[height=0.30\textheight,keepaspectratio]
+    {images/top_net_species.png}
+    \hspace{0.01\textwidth}
+    \includegraphics[height=0.30\textheight,keepaspectratio]
+    {images/bottom_net_species.png}
 
     \caption{
-    Population-level species rankings across correctly
-    classified samples. Left: highest mean
-    \texttt{[CLS]} attention. Center: largest positive
-    mean IG attributions, supporting IBD classification.
-    Right: largest negative mean IG attributions,
-    supporting healthy classification.
-    \textit{Roseburia} sp.\ CAG 303 and
-    \textit{Bacteroides faecis} rank among the seven
-    most attended species but are absent from both
-    signed attribution rankings.
+    Species rankings across 7,381 correctly classified
+    samples. The 233 species with at least 5\% prevalence
+    are ranked by their mean over samples in which they
+    are present. Left: mean \texttt{[CLS]} attention
+    across all layers and heads. Center and right:
+    largest positive and negative mean IG attributions,
+    respectively.
     }
     \label{fig:clinical_polarity_comparison}
 \end{figure}
 
-To investigate this discrepancy, we examine the
-attributions of these two species across individual
-samples in which they are present.
-For \textit{B. faecis}, the mean signed attribution
-is $-0.02$ logits, while the mean absolute attribution
-is 1.02 logits. Similarly, \textit{Roseburia}
-sp.\ CAG 303 exhibits a mean signed attribution
-of $-0.18$ logits and a mean absolute attribution
-of 1.73 logits. In both cases, substantial positive
-and negative contributions cancel when averaged
-across samples.
+Examining these species individually reveals substantial
+cancellation of opposing contributions across samples.
+For \textit{B. faecis}, mean signed and absolute IG
+are $-0.02$ and $1.02$ logits, respectively, compared
+with $-0.18$ and $1.73$ logits for \textit{Roseburia}
+sp.\ CAG 303.
 
 \begin{figure}[H]
     \centering
@@ -570,54 +545,33 @@ across samples.
     {images/cancelling_species_bfaecis_roseburia.png}
 
     \caption{
-    Sample-specific attention and attribution for
-    \textit{Bacteroides faecis} and
-    \textit{Roseburia} sp.\ CAG 303.
-    Each point represents a correctly classified
-    microbiome sample in which the species is present.
-    Blue denotes healthy samples and orange denotes
-    IBD samples. Left: signed IG versus \texttt{[CLS]}
-    attention normalized by the sample's mean attention
-    over present species. The horizontal dotted line
-    indicates the sample mean. Right: signed IG versus
-    observed abundance bin. Solid lines connect
-    class-specific median attributions calculated over
-    consecutive intervals of ten abundance bins.
-    Positive IG values support IBD classification,
-    while negative values support healthy classification.
+    Each point represents a correctly classified sample
+    in which the species is present. Left: signed IG
+    versus attention normalized by the sample's mean
+    attention over present species. Right: signed IG
+    versus abundance bin. Lines connect class-specific
+    median attributions over consecutive intervals of
+    ten abundance bins.
     }
     \label{fig:attribution_cancellation}
 \end{figure}
 
-Figure~\ref{fig:attribution_cancellation} demonstrates
-that both species receive substantial attention across
-positive and negative attribution values. Furthermore,
-the relationship between abundance and attribution
-differs between healthy and IBD samples. This is
-particularly apparent for \textit{Roseburia}
-sp.\ CAG 303, whose attribution increases with abundance
-in healthy samples and decreases in IBD samples
-(Spearman $\rho=0.25$ and $-0.41$, respectively).
-
-Species exhibiting heterogeneous directional
-contributions across microbial communities can be
-identified by comparing their mean absolute attribution
-with the magnitude of their mean signed attribution,
-\[
-\mathbb{E}[|IG_i|] \gg |\mathbb{E}[IG_i]|
-\]
-Conversely, species with directionally consistent
-contributions exhibit
-\[
-\mathbb{E}[|IG_i|] \approx |\mathbb{E}[IG_i]|
-\]
-
-Even at identical abundance bins, the same species
-can exhibit opposing attribution signs across samples.
-Since its species identity and abundance embeddings
-remain identical within each bin, this variation
-reflects differences in the model's response to the
+Both species receive substantial attention across
+positive and negative attribution values
+(Figure~\ref{fig:attribution_cancellation}).
+For \textit{Roseburia} sp.\ CAG 303, attribution
+increases with abundance in healthy samples and
+decreases in IBD samples (Spearman $\rho=0.25$
+and $-0.41$, respectively). Even at identical
+abundance bins, attribution signs can differ across
+samples, reflecting the model's sensitivity to the
 surrounding microbial community.
+
+Species exhibiting substantial directional cancellation
+can be identified when
+$\mathbb{E}[|IG_i|] \gg |\mathbb{E}[IG_i]|$,
+whereas directionally consistent contributions yield
+$\mathbb{E}[|IG_i|] \approx |\mathbb{E}[IG_i]|$.
 
 These examples illustrate two limitations of
 population-level interpretation. Mean attention
@@ -625,37 +579,77 @@ obscures the direction of predictive contributions,
 while mean signed attribution can obscure their
 magnitude through cancellation. Examining signed
 attributions at the individual sample level preserves
-both properties and allows the study of taxa with heterogeneous attributions.
+both properties and allows the study of taxa with
+heterogeneous contributions.
+
 
 \subsection{Cross-model comparison of microbial attribution}
 \label{sec:cross_model}
 
-To investigate whether these attribution patterns
-extend across model architectures, we trained a
-Random Forest classifier on the same microbial
-features and supervised training split and computed
-species-level TreeSHAP attributions using a
-zero-abundance reference.
+We trained a Random Forest on the same features and
+supervised training split as the transformer and
+computed TreeSHAP attributions using a zero-abundance
+reference. The two models achieved comparable validation
+AUROCs (0.981 and 0.979, respectively) and agreed on
+94.4\% of predictions.
 
-The transformer and Random Forest achieved comparable
-validation performance, with AUROCs of 0.979 and
-0.981, respectively, and agreed on 94.4\% of
-validation predictions.
+Despite this predictive agreement, species-level
+attributions differed in their alignment with
+class-specific prevalence. Across 240 species with
+at least 5\% prevalence, mean attribution favored
+the class in which the species was more prevalent
+for 80\% of species under TreeSHAP and 63\% under IG.
 
-Despite this predictive agreement, the two models
-exhibited differences in species-level attribution.
-Across 240 species with at least 5\% prevalence,
-the direction of mean TreeSHAP attribution agreed
-with the class in which the species was more
-prevalent for 80\% of species, compared with 63\%
-for transformer IG.
+For example, \textit{Firmicutes bacterium} CAG 110
+and \textit{Alistipes inops} are more prevalent in
+healthy samples and exhibit healthy-supporting mean
+TreeSHAP attributions, yet both exhibit IBD-supporting
+mean IG attributions (Figure~\ref{fig:taxon_boxes}).
+Despite its relatively low prevalence,
+\textit{A. inops} ranks eighth among the transformer's
+strongest IBD-supporting species. Conversely,
+\textit{Flavonifractor plautii} is more prevalent in
+IBD samples and ranks as the Random Forest's strongest
+IBD-supporting species, yet exhibits a healthy-supporting
+mean IG attribution.
 
-These results suggest that Random Forest
-attributions more frequently reflect population-level
-prevalence differences. Transformer attributions
-exhibit greater departures from these associations,
-motivating further investigation into the role of
-microbial community context in classification and the pretraining effects of foundation models.
+These findings illustrate that similar predictive
+performance can coexist with substantially different
+attributions of microbial evidence, including opposing
+directions for individual species.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[
+    width=\textwidth,
+    height=0.65\textheight,
+    keepaspectratio
+]
+    {images/taxon_attribution_boxes.png}
+
+    \caption{
+    Cross-model attribution across 704 validation
+    samples correctly classified by the transformer
+    (401 healthy, 303 IBD). The 34 species shown
+    comprise each model's ten strongest positive
+    and negative mean attributions among 240 eligible
+    species, averaged over samples in which each
+    species is present. Transformer IG attributes
+    the IBD--healthy logit margin, while TreeSHAP
+    attributes $P(\mathrm{IBD})$, both relative to
+    zero abundance. Boxes show class-specific medians,
+    interquartile ranges and 5th--95th percentiles
+    on inverse hyperbolic sine scales. Groups with
+    fewer than five observations are shown as points.
+    Bold ranks indicate top-ten membership.
+    Prevalence denotes the fraction of each class
+    containing the species. Filled markers show
+    cross-model Spearman correlations with 95\%
+    intervals, and open markers show partial
+    correlations controlling for abundance bin.
+    }
+    \label{fig:taxon_boxes}
+\end{figure}
 
 \section{Discussion}
 
