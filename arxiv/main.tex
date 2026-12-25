@@ -257,35 +257,6 @@ Model training and the original attribution run were performed on NVIDIA H100 GP
 
 \section{Results}
 
-% \subsection{Baseline selection and numerical convergence}
-% \label{sec:res_baseline}
-
-% \begin{table}[t]
-% \centering
-% \small
-% \setlength{\tabcolsep}{4.5pt}
-% \caption{IG convergence error by baseline, on the random subset of 752 samples (150 Gauss--Legendre steps). Each baseline is one fixed input \(T'\in\mathbb{R}^{1663\times512}\), the same for every sample, with the \texttt{[CLS]} row unchanged. \(S\) holds the 1,662 species identity embeddings, and \(A(a)=\mathrm{LN}_{AB}(\mathrm{MLP}_{AB}(a))\) is the abundance embedding of bin \(a\), applied to each species row. \(A_0=A(0)\) is the zero-abundance embedding, the same vector in every row. \(\mu^{\mathrm{train}}_i\) and \(\mu^{\mathrm{healthy}}_i\) are species \(i\)'s mean abundance bin over all training samples or over the healthy ones, absences counted as 0. \(F(x')\) is the baseline's IBD--healthy logit margin, and the next column gives the class the model predicts for the baseline itself, with its probability \(\sigma(|F(x')|)\). For each sample, \(\delta=\sum_k IG_k-\bigl(F(x)-F(x')\bigr)\) is the part of the margin change that the attributions miss. Its signed mean shows systematic over- or under-counting, and its mean absolute value, 95th percentile and maximum show accuracy. The first five rows interpolate the normalized abundance embedding along a straight path. The last row uses the same baseline as the main attributions do, with abundance interpolated before \(\mathrm{LN}_{AB}\), a curved path (Section~\ref{sec:method_baseline}).}
-% \label{tab:baseline_delta}
-% \begin{tabular}{lrlrrrr}
-% \toprule
-%  & & & \multicolumn{4}{c}{\(\delta\) (\(10^{-3}\) logits)} \\
-% \cmidrule(l){4-7}
-% Baseline \(T'\in\mathbb{R}^{1663\times512}\) & \(F(x')\) & Prediction on \(x'\) & mean \(\delta\) & mean \(|\delta|\) & p95 \(|\delta|\) & max \(|\delta|\) \\
-% \midrule
-% All-zero, \(\mathbf{0}\) & \(-5.24\) & healthy, 0.995 & \(-0.11\) & 1.31 & 6.32 & 103 \\
-% Species only, \(S\) & \(-2.08\) & healthy, 0.89 & \(+0.64\) & 2.34 & 8.72 & 276 \\
-% \textbf{Source-derived, \(\boldsymbol{S+A_0}\) (ours)} & \(+1.42\) & IBD, 0.80 & \(+0.12\) & \textbf{0.18} & \textbf{0.044} & \textbf{75} \\
-% Train mean, \(S+A(\mu^{\mathrm{train}})\) & \(-6.28\) & healthy, 0.998 & \(-0.76\) & 2.89 & 9.31 & 201 \\
-% Healthy mean, \(S+A(\mu^{\mathrm{healthy}})\) & \(-7.16\) & healthy, 0.9992 & \(-1.54\) & 7.43 & 27.5 & 1154 \\
-% \midrule
-% Source-derived, curved path & \(+1.42\) & IBD, 0.80 & \(-0.05\) & 5.02 & 21.4 & 246 \\
-% \bottomrule
-% \end{tabular}
-% \end{table}
-
-% The source-derived baseline has the smallest convergence error on every measure of accuracy (Table~\ref{tab:baseline_delta}). Its mean \(|\delta|\) is 7 to 40 times smaller than that of the alternatives, its 95th-percentile error more than 100 times smaller, and its largest error the smallest. Errors take both signs, so the signed means stay below \(2\times10^{-3}\) logits for every baseline, and no baseline systematically over- or under-counts the margin change. The population-mean baselines have most of their error in true positives, whose path crosses the decision boundary, because the model predicts both means as strongly healthy (Appendix~\ref{app:baseline}). The source-derived baseline is also the only candidate that occurs in real inputs, as the representation of every absent species. No candidate is output-neutral: the model predicts IBD for the source-derived baseline with probability 0.80, so attribution signs are relative to an empty microbiome that the model already leans toward IBD.
-
-% The main attributions use the same baseline but interpolate the abundance embedding before \(\mathrm{LN}_{AB}\), a curved path between the same endpoints (Section~\ref{sec:method_baseline}). With the same 150 steps its error is larger (last row of Table~\ref{tab:baseline_delta}), but still averages 0.11\% of the margin change it explains. The two paths divide the margin among species somewhat differently (median per-sample Spearman correlation 0.70) but give nearly the same attention statistics in Section~\ref{sec:res_magnitude} (Appendix~\ref{app:preln}).
 
 \subsection{Baseline selection and numerical accuracy}
 \label{sec:res_baseline}
@@ -805,26 +776,25 @@ self-supervised pretraining and supervised fine-tuning.
 
 In a BiomeGPT-style transformer fine-tuned for IBD
 classification, \texttt{[CLS]} attention averaged
-across all layers and heads moderately reflects the
-magnitude of species-level contributions while providing
-limited information about their direction. Signed
-Integrated Gradients with a source-derived baseline
-preserves species identity while attributing abundance
-variation, enabling the distinction between microbial
-evidence supporting and opposing disease classification.
+across all layers and heads correlates moderately
+with the magnitude of species-level contributions
+to the classification decision, as measured by
+Integrated Gradients (IG), but weakly with their
+direction. Our source-derived baseline preserves
+species identity while attributing abundance variation,
+distinguishing microbial evidence supporting and
+opposing individual predictions.
 
-Examining attributions across individual microbiomes
-further distinguishes directionally consistent
-contributors from species whose predictive contributions
-vary with community context. Despite comparable
-predictive performance, transformer IG exhibited
-greater directional heterogeneity and weaker alignment
-with species prevalence across training classes than
-Random Forest TreeSHAP.
+Despite comparable predictive performance, individual
+species exhibited greater variation in the direction
+of their predictive contributions across microbiome
+samples under transformer IG than under Random Forest
+TreeSHAP. Transformer attributions also aligned less
+frequently with class-specific species prevalence in
+the training data. These findings demonstrate that
+predictive agreement does not imply attribution agreement. In other words, similar predictions can be accompanied by substantially different explanations. 
 
-These findings demonstrate that similar predictions
-can be accompanied by substantially different
-explanations. Characterizing microbial contributions
+Characterizing microbial contributions
 by both magnitude and directional consistency provides
 a framework for prioritizing candidate biomarkers,
 investigating community-dependent predictive
