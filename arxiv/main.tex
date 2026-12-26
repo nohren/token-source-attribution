@@ -86,33 +86,36 @@ Microbiome foundation models such as BiomeGPT
 \cite{biomegpt2026} use classification-token
 (\texttt{[CLS]}) attention weights to identify microbial
 species important to their predictions. We investigate
-how these weights relate to species-level contributions
+how these weights relate to species-level attributions
 in a BiomeGPT-style transformer fine-tuned for
 inflammatory bowel disease (IBD) classification.
 Using Integrated Gradients (IG)
 \cite{sundararajan2017axiomatic}, we derive a
-source-aware baseline that preserves species identity
+source-derived baseline that preserves species identity
 while attributing abundance variation to the
 IBD--healthy logit margin.
 
-Across 7,390 samples, attention averaged over all
-layers and heads correlated moderately with contribution
-magnitude (median Spearman $\rho=0.43$ for true positives
-and $0.40$ for true negatives) but weakly with signed
-support for the prediction ($0.06$ and $0.13$).
+Across 7,390 samples, all-layer mean attention
+(averaged across all layers and heads) correlated
+moderately with attribution magnitude (median Spearman
+$\rho=0.43$ for true positives and $0.40$ for true
+negatives) but weakly with signed support for the
+prediction ($0.06$ and $0.13$).
 We further introduce a directional consistency score
-to characterize how individual species contribute
-across microbial communities. Despite comparable
-predictive performance, transformer IG exhibited taxa with
-greater directional heterogeneity and weaker alignment
-with class specific training prevalence than Random
+to characterize whether each species' attribution
+direction is maintained across microbial communities.
+Despite comparable validation AUROCs (0.979 and
+0.981, respectively), transformer IG identified more
+directionally heterogeneous species (19.6\% versus
+5.4\%) and aligned less often with class-specific
+training prevalence (63\% versus 79\%) than Random
 Forest TreeSHAP.
 
 These findings highlight the limitations of attention
-and population level rankings in identifying taxa
+and population-level rankings in identifying taxa
 whose presence contributes to a predicted outcome
-and motivate characterizing microbial evidence by
-both its magnitude and directional consistency
+and motivate characterizing species-level attributions
+by both attribution magnitude and directional consistency
 across individual microbiomes. This provides a framework for
 investigating candidate biomarkers and community-dependent predictive relationships.
 Code is available at
@@ -164,7 +167,7 @@ individual samples.
 Our contributions are threefold.
 
 \begin{enumerate}
-    \item \textbf{Source-aware attribution.}
+    \item \textbf{Source-derived baseline.}
     We derive an IG baseline for feature-tokenized
     transformers that preserves species identity while
     attributing abundance variation and evaluate its
@@ -182,7 +185,7 @@ Our contributions are threefold.
     TreeSHAP and demonstrate that comparable predictive
     performance can coexist with substantial differences
     in directional consistency and alignment with
-    class-specific microbial prevalence in the training data.
+    class-specific training prevalence.
 \end{enumerate}
 
 \section{Related Work}
@@ -214,7 +217,7 @@ Integrated Gradients \cite{sundararajan2017axiomatic}
 and SHAP \cite{lundberg2017unified} provide signed
 feature attributions relative to a reference.
 We use these methods to evaluate attention-based
-interpretation and compare microbial contributions
+interpretation and compare species-level attributions
 across transformer and tree-based classifiers.
 
 \textbf{Feature tokenization and baseline selection.}
@@ -327,27 +330,30 @@ Under additive fusion, IG applied to the normalized
 fused token with this baseline is equivalent to
 abundance-source IG along the same path
 (Appendix~\ref{app:derivation}).
-Our main experiments interpolate abundance embeddings
-before the tokenizer's \(\mathrm{LN}_{AB}\).
-We compare interpolation before and after normalization
+Our main experiments use pre-LayerNorm interpolation,
+which interpolates the abundance embedding before the
+tokenizer's abundance LayerNorm \(\mathrm{LN}_{AB}\);
+post-LayerNorm interpolation instead interpolates the
+normalized embedding \(A\) directly. We compare the two
 in Section~\ref{sec:res_baseline} and
 Appendix~\ref{app:preln}.
 
 Each species attribution \(IG_i\) is obtained by
 summing over its 512 embedding dimensions.
-By completeness,
+Completeness requires
+\(\sum_{i=1}^{1662} IG_i = F(x)-F(x')\); numerical
+integration leaves a completeness residual
 \[
-\sum_{i=1}^{1662} IG_i = F(x)-F(x'),
+\delta = \sum_{i=1}^{1662} IG_i - \bigl(F(x)-F(x')\bigr).
 \]
-up to numerical integration error.
 
 
 \subsection{Attribution and attention metrics}
 \label{sec:metrics}
 
-\paragraph{Predictive support.}
+\paragraph{Signed support.}
 To express attribution relative to the predicted
-class, we define
+class, we define the signed support
 \[
 s_i =
 \begin{cases}
@@ -355,15 +361,17 @@ s_i =
 -IG_i & \text{if the model predicts healthy.}
 \end{cases}
 \]
-Positive \(s_i\) supports the prediction, negative
-\(s_i\) opposes it, and \(|s_i|\) measures contribution
-magnitude regardless of direction.
+Whereas positive \(IG_i\) supports IBD, positive
+\(s_i\) supports the predicted class and negative
+\(s_i\) opposes it. The attribution magnitude
+\(|s_i|=|IG_i|\) is independent of attribution direction.
 
 \paragraph{Attention and attribution agreement.}
-We evaluate \texttt{[CLS]} attention \(\alpha_i\)
-averaged across all layers and heads
-\cite{biomegpt2026}, averaged across final-layer
-heads, and for each final-layer head individually.
+We evaluate three forms of \texttt{[CLS]} attention
+\(\alpha_i\): all-layer mean attention, averaged
+across all layers and heads \cite{biomegpt2026};
+final-layer attention, averaged across the heads of
+the final layer; and each final-layer head individually.
 Within each sample, we compute Spearman correlations
 \[
 \rho(\alpha,|s|)
@@ -380,8 +388,8 @@ over present species.
 To assess whether attention preferentially identifies
 supporting species at comparable attribution magnitudes,
 we divide present species into ten equal-count bins
-of \(|s|\) within each sample. The direction score
-\(D\) is the fraction of supporting--opposing pairs
+of \(|s|\) within each sample. The directional
+preference score \(D\) is the fraction of supporting--opposing pairs
 within these bins for which the supporting species
 receives greater attention, pooling eligible pairs
 across samples and counting ties as one-half.
@@ -389,23 +397,26 @@ A score of \(D=0.5\) indicates no directional
 preference (Appendix~\ref{app:dscore}).
 
 \paragraph{Directional consistency.}
-To characterize how consistently a species contributes
-toward the same class across microbial communities,
-we define
+To characterize how consistently a species supports
+the same class across microbial communities, we
+define the magnitude-weighted directional consistency
+score
 \[
 C_i =
 \frac{|\mathbb{E}[IG_i]|}
 {\mathbb{E}[|IG_i|]}
 \in[0,1],
 \]
-where \(IG_i\) denotes the signed IG or TreeSHAP
-attribution of species \(i\) relative to the IBD class,
-and expectations are over samples containing it.
-Values approaching one indicate directionally
-consistent contributions, while values approaching
-zero indicate increasingly balanced opposing
-contributions across samples / microbiomes. The score is undefined when
-\(\mathbb{E}[|IG_i|]=0\).
+where expectations are over samples containing
+species \(i\). When evaluating the Random Forest,
+TreeSHAP attributions are substituted for \(IG_i\).
+Values near 1 indicate attributions sharing one
+direction, and values near 0 indicate opposing
+attributions that largely cancel. We refer to species
+with \(C_i\geq0.90\) as directionally consistent and
+with \(C_i\leq0.30\) as directionally heterogeneous,
+using these thresholds descriptively. \(C_i\) is
+undefined when \(\mathbb{E}[|IG_i|]=0\).
 
 % \section{Methods}
 
@@ -533,7 +544,7 @@ fewer than ten species.
 Population & Samples & Analysis \\
 \midrule
 Full cohort & 7,496 & Fine-tuning and evaluation \\
-Training & 6,746 & Class-specific prevalence \\
+Training & 6,746 & Class-specific training prevalence \\
 Validation & 750 & Predictive performance \\
 Correctly classified & 7,381 & Species-level rankings \\
 Correctly classified validation & 704 & Cross-model attribution \\
@@ -547,15 +558,14 @@ Random subset & 752 & Baseline comparison \\
 We computed IG using 150-step Gauss--Legendre
 quadrature on the IBD--healthy logit margin.
 The main experiments use the source-derived baseline
-\(T'=S+A_0\), interpolating abundance embeddings
-before the tokenizer's LayerNorm.
+\(T'=S+A_0\) with pre-LayerNorm interpolation.
 Attention weights were extracted from the
 \texttt{[CLS]} row of each attention head.
 
 We evaluated five baselines on 752 randomly selected
 samples using identical integration settings and
-straight-line interpolation between normalized
-embeddings: the all-zero token, species identity alone,
+post-LayerNorm interpolation, a straight line between
+normalized embeddings: the all-zero token, species identity alone,
 the source-derived baseline, and two population-mean
 baselines (Table~\ref{tab:baseline_delta}).
 Population means were computed independently for each
@@ -574,9 +584,8 @@ relative to a zero-abundance reference.
 
 Cross-model attribution analyses used the 704
 validation samples correctly classified by the
-transformer, while class-specific species prevalence
-was computed exclusively from the supervised
-training split.
+transformer, while class-specific training prevalence
+was computed from the 6,746 training samples.
 
 \paragraph{Computational resources.}
 Transformer training and attribution experiments
@@ -599,29 +608,27 @@ represent deviations from an average training or healthy
 microbiome profile to the observed input. Our source-derived baseline instead
 represents the absence of each species while preserving its species identity embedding.
 
-For each sample, we measure the IG completeness residual where t is each token in the input.
-\[
-    \delta =
-    \sum_t IG_t - \bigl(F(x)-F(x')\bigr),
-\]
-Smaller absolute values indicate closer agreement
-between the summed attributions and the change in the
-IBD--healthy logit margin output.
+For each sample, we measure the completeness residual
+\(\delta\) (Section~\ref{sec:method_baseline}); smaller
+\(|\delta|\) indicates closer agreement between the
+summed attributions and the change in the IBD--healthy
+logit margin.
 
 \begin{table}[htbp]
 \centering
 \small
 \setlength{\tabcolsep}{5pt}
 \caption{
-Numerical integration error across five IG baselines on
-752 randomly selected samples using 150 Gauss--Legendre
-steps. All baselines use straight-line interpolation in
-normalized embedding space. Each baseline specifies the
-1,662 species rows of a fixed input
+\textbf{The source-derived baseline yields the smallest
+completeness residuals.} Completeness residuals
+\(|\delta|\) of five IG baselines on 752 randomly
+selected samples using 150 Gauss--Legendre steps and
+post-LayerNorm interpolation. Each baseline specifies
+the 1,662 species rows of a fixed input
 \(T'\in\mathbb{R}^{1663\times512}\), with the
-\texttt{[CLS]} token unchanged.
-The prediction column reports the predicted class and
-its probability at the baseline.
+\texttt{[CLS]} token unchanged. \(F(x')\) is the
+IBD--healthy logit margin and \(P(\mathrm{IBD}\mid x')\)
+the predicted IBD probability at the baseline.
 }
 \label{tab:baseline_delta}
 
@@ -632,7 +639,7 @@ its probability at the baseline.
 \cmidrule(l){4-5}
 Baseline \(T'\)
 & \(F(x')\)
-& \(P(IBD | x')\)
+& \(P(\mathrm{IBD}\mid x')\)
 & Mean
 & p95 \\
 \midrule
@@ -657,34 +664,31 @@ Baseline \(T'\)
 
 As shown in Table~\ref{tab:baseline_delta}, the
 source-derived baseline achieves the smallest mean
-and 95th-percentile absolute completeness residuals
-under straight-line interpolation. Its mean absolute
-error is approximately 7--40 times smaller than those
-of the alternative baselines.
+and 95th-percentile \(|\delta|\) under post-LayerNorm
+interpolation. Its mean \(|\delta|\) is approximately
+7--40 times smaller than those of the alternative baselines.
 
 The source-derived baseline also provides a direct
 interpretation of absence. Each baseline species token
 corresponds to the representation the model receives
 when that species is absent, ensuring zero attribution
-for absent species. The source-derived baseline is the only reference that favors IBD (\(P=0.805\)), while all alternative baselines strongly favor healthy classification (\(P_{\mathrm{IBD}}=0.0008\text{--}0.111\)). Although none of the baselines are output-neutral (\(P_{\mathrm{IBD}}=0.5\)), the source-derived baseline lies closest to the decision boundary.
+for absent species. The source-derived baseline is the only reference that favors IBD (\(P(\mathrm{IBD}\mid x')=0.805\)), while all alternative baselines strongly favor healthy classification (\(0.0008\text{--}0.111\)). Although none of the baselines are output-neutral (\(P(\mathrm{IBD}\mid x')=0.5\)), the source-derived baseline lies closest to the decision boundary.
 
-Interpolating after LayerNorm yields approximately
-27 times smaller mean absolute completeness residuals
-than interpolating before LayerNorm. Although the main
-experiments use the latter approach, both interpolation
-methods produce similar aggregate attention--attribution
-relationships (Appendix~\ref{app:preln}).
+Post-LayerNorm interpolation yields an approximately
+27 times smaller mean \(|\delta|\) than pre-LayerNorm
+interpolation. Although the main experiments use
+pre-LayerNorm interpolation, both produce similar
+aggregate attention--attribution relationships
+(Appendix~\ref{app:preln}).
 
 \subsection{Relationship between attention and attribution magnitude}
 \label{sec:res_magnitude}
 \label{sec:res_allocation}
 \suppressfloats[t]
-Across 7,390 microbiome samples, \texttt{[CLS]}
-attention averaged over all layers and heads correlated
-moderately with the absolute value of signed IG
-attributions (\(|s|\)). Species receiving greater
-attention tended to contribute more strongly to the
-classification decision, regardless of whether they
+Across 7,390 samples, all-layer mean attention
+correlated moderately with attribution magnitude
+\(|s|\). Species receiving greater attention tended
+to have larger attribution magnitudes, whether they
 supported or opposed the prediction.
 
 Median within-sample Spearman correlations with
@@ -703,14 +707,14 @@ Table~\ref{tab:summary}).
     \includegraphics[width=\textwidth]
     {images/per_sample_spearman_box.png}
     \caption{
-    \textbf{Attention averaged across all layers and
-    heads exhibits the strongest association with
-    attribution magnitude.}
+    \textbf{All-layer mean attention exhibits the
+    strongest association with attribution magnitude.}
     Within-sample Spearman correlations with signed
     support \(s\) (top) and attribution magnitude
     \(|s|\) (bottom). Boxes show medians and
     interquartile ranges, with whiskers spanning
-    the 5th--95th percentiles. Heads 0--7 belong
+    the 5th--95th percentiles. ``Last-layer mean''
+    denotes final-layer attention; heads 0--7 belong
     to the final encoder layer.
     }
     \label{fig:per_sample_spearman}
@@ -718,25 +722,24 @@ Table~\ref{tab:summary}).
 
 This relationship persisted across classification
 outcomes and the supervised validation split.
-In contrast, attention averaged over the final
-layer alone exhibited little correlation with
-attribution magnitude (Table~\ref{tab:summary}).
+In contrast, final-layer attention exhibited little
+correlation with attribution magnitude (Table~\ref{tab:summary}).
 
 \begin{table}[H]
 \centering
 \small
 \caption{
-\textbf{The association between all-layer attention
+\textbf{The association between all-layer mean attention
 and attribution magnitude persists across classification
 outcomes.} Values report median within-sample Spearman
-correlations and the direction score \(D\), where
+correlations and the directional preference score \(D\), where
 \(D=0.5\) indicates no directional preference.
 }
 \label{tab:summary}
 \begin{tabular}{lccccc}
 \toprule
  & & \multicolumn{3}{c}{All-layer mean}
- & Last-layer mean \\
+ & Final-layer \\
 \cmidrule(lr){3-5}\cmidrule(lr){6-6}
 Outcome & Samples
 & \(\rho(\alpha,s)\)
@@ -768,11 +771,13 @@ random ordering.
     \caption{
     \textbf{Highly attended species can strongly
     support or oppose the same prediction.}
-    Attention increases with attribution magnitude
-    on both sides of zero, producing a V-shaped
-    relationship. Gray indicates density across
-    496,218 present species observations from
-    correctly classified samples. Lines show median
+    All-layer mean attention (left) increases with
+    attribution magnitude on both sides of zero,
+    producing a V-shaped relationship; final-layer
+    attention (right, ``Last layer'') does not. Gray
+    indicates density across 496,218 present-species
+    observations from correctly classified samples
+    with at least ten present species. Lines show median
     attention across 30 equal-count bins of normalized
     signed support. Axes use inverse hyperbolic sine
     and logarithmic scales, respectively.
@@ -781,34 +786,33 @@ random ordering.
 \end{figure}
 
 Together, these findings suggest that highly attended
-species tend to contribute more strongly to the
-classification decision, while attention alone
-provides little indication of whether those
-contributions support or oppose the prediction.
+species tend to have larger attribution magnitudes,
+while attention alone provides little indication of
+attribution direction.
 Additional analyses are provided in
 Appendix~\ref{app:persample}.
 
-\subsection{Sample-specific interpretation of microbial evidence}
+\subsection{Directional consistency of species-level attributions}
 \label{sec:res_species}
 
 Population-level rankings can obscure variation in
-predictive contributions across microbiomes.
+species-level attributions across microbiomes.
 For example, \textit{Roseburia} sp.\ CAG 303 and
 \textit{Bacteroides faecis} rank fifth and seventh
 in mean attention, respectively, yet neither appears
-among the fifteen strongest contributors toward
-either classification by mean signed IG
+among the fifteen species with the largest positive
+or negative mean IG
 (Figure~\ref{fig:clinical_polarity_comparison}).
 
 \begin{figure}[H]
     \centering
-    \includegraphics[height=0.30\textheight,keepaspectratio]
+    \includegraphics[height=0.36\textheight,keepaspectratio]
     {images/Attn-top-10.png}
     \hspace{0.01\textwidth}
-    \includegraphics[height=0.30\textheight,keepaspectratio]
+    \includegraphics[height=0.36\textheight,keepaspectratio]
     {images/top_net_species.png}
     \hspace{0.01\textwidth}
-    \includegraphics[height=0.30\textheight,keepaspectratio]
+    \includegraphics[height=0.36\textheight,keepaspectratio]
     {images/bottom_net_species.png}
 
     \caption{
@@ -830,7 +834,7 @@ decreases in IBD samples (Spearman $\rho=0.25$
 and $-0.41$, respectively).
 
 Even at identical abundance bins, both species
-exhibit opposing attribution signs. Since the
+exhibit opposing attribution directions. Since the
 displacement from the IG baseline is identical
 at fixed abundance, this variation reflects the
 model's sensitivity to the surrounding microbial
@@ -853,26 +857,12 @@ community.
     \label{fig:attribution_cancellation}
 \end{figure}
 
-To quantify how consistently a species supports
-the same classification across microbial communities,
-we define a magnitude-weighted directional
-consistency score,
-\[
-C_i = \frac{|\mathbb{E}[IG_i]|}
-           {\mathbb{E}[|IG_i|]} \in [0,1],
-\]
-where expectations are over samples containing
-species $i$. Values approaching 1 indicate
-directionally consistent contributions, while
-values approaching 0 indicate increasingly balanced
-contributions in opposing directions. The score is
-undefined when $\mathbb{E}[|IG_i|]=0$.
-
+The directional consistency score \(C_i\)
+(Section~\ref{sec:metrics}) quantifies this pattern.
 Of the 233 species present in at least 5\% of
-the 7,381 correctly classified samples, 57 exhibited
-high directional consistency ($C_i \geq 0.90$)
-and 43 exhibited substantial directional heterogeneity
-($C_i \leq 0.30$), using descriptive thresholds.
+the 7,381 correctly classified samples, 57 were
+directionally consistent ($C_i \geq 0.90$)
+and 43 directionally heterogeneous ($C_i \leq 0.30$).
 \textit{B. faecis} and \textit{Roseburia} sp.\ CAG 303
 scored 0.024 and 0.101, respectively
 (Table~\ref{tab:consistency}).
@@ -882,10 +872,10 @@ scored 0.024 and 0.101, respectively
     \small
     \setlength{\tabcolsep}{7pt}
     \caption{
-    \textbf{Strong contributions can be directionally
-    consistent or heterogeneous.}
-    The five species with the largest mean absolute IG
-    in each group. Attributions are reported in logits
+    \textbf{Species with large attribution magnitudes
+    can be directionally consistent or heterogeneous.}
+    The five species with the largest
+    $\mathbb{E}[|IG_i|]$ in each group. Attributions are reported in logits
     and $C_i$ is computed from unrounded means.
     }
     \label{tab:consistency}
@@ -924,17 +914,18 @@ scored 0.024 and 0.101, respectively
     \end{tabular}
 \end{table}
 
-Attention alone cannot establish the direction of
-predictive contributions, and averaging signed IG
-across samples can conceal their magnitude through
+Attention alone cannot establish attribution
+direction, and averaging signed IG across samples
+can conceal attribution magnitude through
 cancellation. Sample-specific attribution reveals
 that some species consistently support one
 classification, whereas others support either
 classification depending on the surrounding microbial
-community. Directional consistency provides a means
-of distinguishing these two patterns of model behavior.
+community. The directional consistency score \(C_i\)
+distinguishes these directionally consistent and
+directionally heterogeneous species.
 
-\subsection{Cross-model comparison of microbial attribution}
+\subsection{Cross-model comparison of species-level attributions}
 \label{sec:cross_model}
 
 Do models with similar predictive performance rely
@@ -942,21 +933,26 @@ on similar microbial evidence? We trained a Random
 Forest on the same features and supervised training
 split as the transformer and computed TreeSHAP
 attributions using a zero-abundance reference.
+Because TreeSHAP attributes the predicted IBD
+probability and IG the logit margin, we compare
+attribution directions, rankings and \(C_i\) rather
+than raw attribution values.
 
 The Random Forest and transformer achieved comparable
 validation AUROCs (0.981 and 0.979, respectively)
-and agreed on 94.5\% of predictions. Their
-attributions differed in two respects: alignment
-with training-set prevalence and directional
-consistency across microbial communities.
+and agreed on 94.5\% of validation predictions.
+Their attributions differed in two respects:
+alignment with class-specific training prevalence
+and directional consistency across microbial
+communities.
 
-\paragraph{Alignment with training-set prevalence.}
+\paragraph{Alignment with class-specific training prevalence.}
 Among the 240 species present in at least 5\% of
 the 704 validation samples correctly classified by
-the transformer, mean attribution favored the class
-in which the species was more prevalent during
-training for 79\% of species under TreeSHAP and
-63\% under IG (Figure~\ref{fig:taxon_boxes}).
+the transformer, mean validation attribution favored
+the class in which the species was more prevalent in
+the training split for 79\% of species under TreeSHAP
+and 63\% under IG (Figure~\ref{fig:taxon_boxes}).
 
 For example, \textit{Alistipes inops} occurs in
 19\% of healthy and 8\% of IBD training samples.
@@ -965,7 +961,7 @@ attribution, whereas IG ranks it eighth among
 IBD-supporting species.
 Conversely, \textit{Flavonifractor plautii}
 occurs in 84\% of IBD and 64\% of healthy training
-samples and ranks as the forest's strongest
+samples and ranks first among the forest's
 IBD-supporting species, yet receives a
 healthy-supporting mean IG attribution.
 
@@ -980,8 +976,9 @@ healthy-supporting mean IG attribution.
     \caption{
     \textbf{TreeSHAP more frequently aligns with
     class-specific training prevalence.}
-    The ten strongest contributors in each direction
-    per model (34 unique species). Attributions are
+    The ten species with the largest positive and
+    negative mean attributions per model (34 unique
+    species). Attributions are
     evaluated over validation samples containing
     each species, while prevalence uses all 6,746
     training samples. IG attributes the logit margin
@@ -996,23 +993,21 @@ healthy-supporting mean IG attribution.
 \end{figure}
 
 \paragraph{Directional consistency across microbial communities.}
-Individual species more consistently supported
-the same classification under TreeSHAP than under
-IG, with median directional consistency scores
-of 0.98 and 0.76, respectively
-(Section~\ref{sec:res_species}).
-
-Of the 240 species, 47 (19.6\%) exhibited
-directionally heterogeneous contributions
-($C_i \leq 0.30$) under IG, compared with
+Across the same 240 species, individual species more
+consistently supported the same classification under
+TreeSHAP than under IG, with median directional
+consistency scores \(C_i\) (Section~\ref{sec:metrics})
+of 0.98 and 0.76, respectively.
+Under IG, 47 species (19.6\%) were directionally
+heterogeneous ($C_i \leq 0.30$), compared with
 13 (5.4\%) under TreeSHAP.
 
-These heterogeneous contributions were also among
-the transformer's strongest.
+Directionally heterogeneous species also ranked among
+the transformer's largest attribution magnitudes.
 \textit{Faecalitalea cylindroides} ranked 11th
-by mean absolute IG, whereas the forest's strongest
-heterogeneous contributor ranked 162nd by mean
-absolute TreeSHAP
+by mean \(|IG_i|\), whereas the forest's highest-ranked
+directionally heterogeneous species ranked 162nd by
+mean absolute TreeSHAP attribution
 (Figure~\ref{fig:taxon_heterogeneous}).
 
 \begin{figure}[H]
@@ -1021,10 +1016,10 @@ absolute TreeSHAP
     {images/taxon_heterogeneous_boxes.png}
 
     \caption{
-    \textbf{Directionally heterogeneous species
-    rank among the strongest contributors under IG.}
-    The five species with the largest mean absolute
-    attribution per model among those with
+    \textbf{Directionally heterogeneous species rank
+    among the largest attribution magnitudes under IG.}
+    The five species with the largest mean attribution
+    magnitude per model among those with
     $C_i \leq 0.30$. Labels indicate magnitude
     rank among all 240 species. Panels and axis
     limits follow Figure~\ref{fig:taxon_boxes}.
@@ -1034,35 +1029,32 @@ absolute TreeSHAP
 
 Despite comparable predictive performance, the
 two models yield distinct explanations of microbial
-evidence. Random Forest TreeSHAP more closely
-reflects training-set prevalence and assigns
-more consistent directions to individual species.
-Transformer IG more frequently identifies species
-whose contributions alternate between supporting
-IBD and healthy classification across microbial
-communities, even among its strongest contributors.
+evidence. Random Forest TreeSHAP aligns more often
+with class-specific training prevalence and assigns
+more consistent attribution directions to individual
+species. Transformer IG more frequently identifies
+directionally heterogeneous species, including
+species with large attribution magnitudes.
 
 
 \section{Discussion}
 
 \subsection{What attention captures}
 
-Within individual microbiomes, \texttt{[CLS]} attention
-averaged across all layers and heads moderately reflects
-the magnitude of species-level contributions to
-classification but provides limited information about
-their direction. This relationship depends on how
+Within individual microbiomes, all-layer mean
+\texttt{[CLS]} attention moderately reflects attribution
+magnitude but provides limited information about
+attribution direction. This relationship depends on how
 attention is aggregated, with final-layer attention
 exhibiting substantially weaker associations.
 
 Population-level rankings introduce an additional
-limitation. Opposing contributions across samples can
-cancel, leaving influential species with near-zero
-mean signed attribution. Combining attribution magnitude
-with directional consistency distinguishes species
-that consistently support one classification from
-those whose contributions vary across microbial
-communities.
+limitation. Opposing attributions across samples can
+cancel, leaving species with large attribution
+magnitudes with near-zero mean signed IG. Combining
+attribution magnitude with directional consistency
+distinguishes directionally consistent species from
+directionally heterogeneous species.
 
 \subsection{Community context and representation learning}
 
@@ -1073,8 +1065,8 @@ surrounding microbial community determine whether a
 species supports disease or healthy classification?}
 
 Clustering microbiomes by phylogenetic composition
-using UniFrac could reveal whether heterogeneous
-contributors exhibit greater directional consistency
+using UniFrac could reveal whether directionally
+heterogeneous species exhibit greater directional consistency
 within clusters than across clusters, controlling for
 abundance. Integrated Hessians
 \cite{janizek2020explaining} could then identify
@@ -1093,8 +1085,8 @@ advantage over the Random Forest.
 
 Despite this similarity, transformer IG exhibited
 greater directional heterogeneity and weaker alignment
-with training-set prevalence than Random Forest
-TreeSHAP. One hypothesis is that masked abundance
+with class-specific training prevalence than Random
+Forest TreeSHAP. One hypothesis is that masked abundance
 pretraining encourages the transformer to learn
 relationships among microbial community members
 that are subsequently exploited during supervised
@@ -1110,11 +1102,13 @@ pretraining to community-dependent attribution.
 \subsection{Biological implications and limitations}
 \label{sec:discussion_limits}
 
-Species with strong, directionally consistent
-attributions may represent candidate biomarkers,
-while heterogeneous contributors may motivate
-hypotheses about microbial community interactions.
-Predictive associations alone cannot establish
+Directionally consistent species with large
+attribution magnitudes may represent candidate
+biomarkers, while directionally heterogeneous species
+may motivate hypotheses about microbial community
+interactions. Attribution direction describes how the
+model uses a species, not its biological effect:
+predictive associations alone cannot establish
 whether a species contributes to disease, results
 from disease or reflects other underlying factors.
 Longitudinal studies could establish whether changes
@@ -1137,27 +1131,25 @@ self-supervised pretraining and supervised fine-tuning.
 \section{Conclusion}
 
 In a BiomeGPT-style transformer fine-tuned for IBD
-classification, \texttt{[CLS]} attention averaged
-across all layers and heads correlates moderately
-with the magnitude of species-level contributions
-to the classification decision, as measured by
-Integrated Gradients (IG), but weakly with their
-direction. Our source-derived baseline preserves
+classification, all-layer mean \texttt{[CLS]} attention
+correlates moderately with the attribution magnitude
+of species-level Integrated Gradients (IG) attributions
+but weakly with their attribution direction. Our
+source-derived baseline preserves
 species identity while attributing abundance variation,
 distinguishing microbial evidence supporting and
 opposing individual predictions.
 
-Despite comparable predictive performance, individual
-species exhibited greater variation in the direction
-of their predictive contributions across microbiome
-samples under transformer IG than under Random Forest
-TreeSHAP. Transformer attributions also aligned less
-frequently with class-specific species prevalence in
-the training data. These findings demonstrate that
-predictive agreement does not imply attribution agreement. In other words, similar predictions can be accompanied by substantially different explanations. 
+Despite comparable predictive performance,
+species-level attributions varied more in direction
+across samples under transformer IG than under Random
+Forest TreeSHAP, and aligned less often with
+class-specific training prevalence. These findings
+demonstrate that predictive agreement does not imply
+attribution agreement.
 
-Characterizing microbial contributions
-by both magnitude and directional consistency provides
+Characterizing species-level attributions by both
+attribution magnitude and directional consistency provides
 a framework for prioritizing candidate biomarkers,
 investigating community-dependent predictive
 relationships, and exploring the role of self-supervised
@@ -1178,7 +1170,7 @@ pretraining in learning microbial community structure.
 \section{Derivation of the source-derived baseline}
 \label{app:derivation}
 
-Throughout this appendix, \(S\) and \(A\) are the normalized source embeddings, \(S=\mathrm{LN}_{ID}(\mathrm{Embed}_{ID}(i))\) and \(A=\mathrm{LN}_{AB}(\mathrm{MLP}_{AB}(a_i))\), so that the token is exactly \(T=S+A\), and the integration path is a straight line between normalized endpoints. These are the conditions of the baseline comparison in Table~\ref{tab:baseline_delta}. Appendix~\ref{app:preln} discusses the pre-normalization path used for the main attributions.
+Throughout this appendix, \(S\) and \(A\) are the normalized source embeddings, \(S=\mathrm{LN}_{ID}(\mathrm{Embed}_{ID}(i))\) and \(A=\mathrm{LN}_{AB}(\mathrm{MLP}_{AB}(a_i))\), so that the token is exactly \(T=S+A\), and the integration path is a straight line between normalized endpoints. These are the conditions of the baseline comparison in Table~\ref{tab:baseline_delta}. Appendix~\ref{app:preln} discusses the pre-LayerNorm interpolation used for the main attributions.
 
 \textbf{Equal source gradients.} Under additive fusion both sources enter the token through the identity map,
 \[
@@ -1210,22 +1202,22 @@ Under additive fusion, fused-token IG and abundance-source IG therefore coincide
 \section{Baseline comparison details}
 \label{app:baseline}
 
-\textbf{Population-mean baselines.} The model predicts both population means as strongly healthy (\(p_{\mathrm{IBD}}\) of 0.0019 and 0.00078). For true negatives, the margin change their attributions must explain is under one logit (medians 0.8 and 0.5), and their mean \(|\delta|\) is \(4.5\times10^{-6}\) and \(3.7\times10^{-6}\), below the \(9.0\times10^{-6}\) of the source-derived baseline. For true positives, whose path crosses the decision boundary, it rises to \(6.3\times10^{-3}\) and \(1.6\times10^{-2}\), against \(3.9\times10^{-4}\) for the source-derived baseline. The source-derived baseline is also the only candidate that the model receives in real inputs, as the representation of every absent species, so absent species receive exactly zero attribution.
+\textbf{Population-mean baselines.} The model predicts both population means as strongly healthy (\(P(\mathrm{IBD}\mid x')\) of 0.0019 and 0.00078). For true negatives, the margin change their attributions must explain is under one logit (medians 0.8 and 0.5), and their mean \(|\delta|\) is \(4.5\times10^{-6}\) and \(3.7\times10^{-6}\), below the \(9.0\times10^{-6}\) of the source-derived baseline. For true positives, whose path crosses the decision boundary, it rises to \(6.3\times10^{-3}\) and \(1.6\times10^{-2}\), against \(3.9\times10^{-4}\) for the source-derived baseline. The source-derived baseline is also the only candidate that the model receives in real inputs, as the representation of every absent species, so absent species receive exactly zero attribution.
 
-\subsection{Interpolating before or after normalization}
+\subsection{Pre-LayerNorm and post-LayerNorm interpolation}
 \label{app:preln}
-Both the main attributions and the baseline comparison use the endpoints \(T'=S+A_0\) and \(T=S+A\) and hold the species embedding fixed. The baseline comparison interpolates the normalized abundance embedding along a straight line. The main attributions interpolate the abundance embedding before its LayerNorm,
+Both the main attributions and the baseline comparison use the endpoints \(T'=S+A_0\) and \(T=S+A\) and hold the species embedding fixed. The baseline comparison uses post-LayerNorm interpolation, a straight line between the normalized abundance embeddings. The main attributions use pre-LayerNorm interpolation, interpolating the abundance embedding before the tokenizer's abundance LayerNorm \(\mathrm{LN}_{AB}\),
 \[
 A_\lambda=\mathrm{LN}_{AB}\Bigl(\mathrm{MLP}_{AB}(0)+\lambda\bigl(\mathrm{MLP}_{AB}(a_i)-\mathrm{MLP}_{AB}(0)\bigr)\Bigr),
 \]
-which traces a curved path between the same normalized endpoints. Both paths assign zero attribution to species identity and to absent species, and both satisfy completeness for the same margin change \(F(x)-F(x')\); they can differ in how that change is divided among species. To measure the difference, both attributions were computed for the same samples (the random subset of Table~\ref{tab:baseline_delta} and all misclassified samples), and compared species by species and through the statistics of Table~\ref{tab:summary}.
+which traces a curved path between the same normalized endpoints. Both paths assign zero attribution to species identity and to absent species, and both satisfy completeness for the same margin change \(F(x)-F(x')\); they can differ in how that change is divided among species. To measure the difference, both attributions were computed for the same 849 samples (the 752 random-subset samples of Table~\ref{tab:baseline_delta} and the 97 misclassified samples outside it), and compared species by species and through the statistics of Table~\ref{tab:summary}.
 
-Table~\ref{tab:preln} summarizes the comparison for the samples with at least 10 present species. Per sample, the two attributions agree on the sign of a median 78\% of present species, and on 90\% when each species is weighted by its \(|IG|\), so most disagreements involve weakly attributed species. Their median Spearman correlation is 0.70 (5th percentile 0.49), and their top-10 lists share a median of 5 species. Both paths satisfy completeness, but the straight path converges more tightly with 150 steps: its median relative convergence error is \(1.2\times10^{-6}\), against \(1.6\times10^{-4}\) for the curved path, whose error exceeds 1\% in 22 of the 849 samples (at most 5.5\%). The attention statistics are nearly unchanged. \(\rho(\alpha,|s|)\) stays between 0.36 and 0.45, \(\rho(\alpha,s)\) changes by at most 0.04, \(D\) by at most 0.011, and last-layer attention tracks neither attribution (\(\rho(\alpha,|s|)\le0.12\)). The conclusions of Section~\ref{sec:res_magnitude} therefore do not depend on the path, whereas individual species' attributions depend on it moderately. The recomputed pre-normalization attributions reproduce the main run to a relative difference below \(10^{-5}\).
+Table~\ref{tab:preln} summarizes the comparison for the 842 of these samples with at least 10 present species. Per sample, the two attributions agree on the sign of a median 78\% of present species, and on 90\% when each species is weighted by its \(|IG|\), so most disagreements involve weakly attributed species. Their median Spearman correlation is 0.70 (5th percentile 0.49), and their top-10 lists share a median of 5 species. Both paths satisfy completeness, but post-LayerNorm interpolation converges more tightly with 150 steps: its median relative completeness residual \(|\delta|/|F(x)-F(x')|\) is \(1.2\times10^{-6}\), against \(1.6\times10^{-4}\) for pre-LayerNorm interpolation, whose relative residual exceeds 1\% in 22 of the 849 samples (at most 5.5\%). The attention statistics are nearly unchanged. \(\rho(\alpha,|s|)\) stays between 0.36 and 0.45, \(\rho(\alpha,s)\) changes by at most 0.04, \(D\) by at most 0.011, and final-layer attention tracks neither attribution (\(\rho(\alpha,|s|)\le0.12\)). The conclusions of Section~\ref{sec:res_magnitude} therefore do not depend on the path, whereas individual species' attributions depend on it moderately. The recomputed pre-LayerNorm attributions reproduce the main run to a relative difference below \(10^{-5}\).
 
 \begin{table}[ht]
 \centering
 \small
-\caption{Interpolating the abundance embedding before (pre) or after (post) its LayerNorm \(\mathrm{LN}_{AB}\), for the random subset and all misclassified samples with at least 10 present species. Agreement columns are per-sample medians: the Spearman correlation between the two attributions, the share of present species with the same sign, and the number of species shared by the two top-10 lists. The remaining columns are the statistics of Table~\ref{tab:summary} (all-layer mean attention) under each path.}
+\caption{Pre-LayerNorm versus post-LayerNorm interpolation of the abundance embedding (the tokenizer's \(\mathrm{LN}_{AB}\)) for the 842 compared samples with at least 10 present species. Agreement columns are per-sample medians: the Spearman correlation between the two attributions, the share of present species with the same sign, and the number of species shared by the two top-10 lists. The remaining columns are the statistics of Table~\ref{tab:summary} (all-layer mean attention) under each path.}
 \label{tab:preln}
 \begin{tabular}{lrrrrrrr}
 \toprule
@@ -1266,9 +1258,9 @@ Validation & FN & 30 & \(0.092\) & \(0.354\) & \(0.546\) \\
 \end{tabular}
 \end{table}
 
-\textbf{Held-out samples.} Table~\ref{tab:split} splits the per-sample statistics by the training/validation split used to fine-tune the classifier. The correlations and direction scores of held-out samples match those of training samples.
+\textbf{Held-out samples.} Table~\ref{tab:split} splits the per-sample statistics by the training/validation split used to fine-tune the classifier. The correlations and directional preference scores of held-out samples match those of training samples.
 
-\subsection{The direction score}
+\subsection{The directional preference score}
 \label{app:dscore}
 
 \textbf{Computation.} \(D\) counts, for every supporting and every opposing species of the same sample and the same magnitude bin, whether the supporting one receives more attention. Within one bin, this count divided by the number of pairs is the Mann--Whitney statistic, equal to the area under the ROC curve for separating the two groups by attention; \(D\) is the pair-weighted average over bins and samples. We checked the vectorized implementation against an explicit loop over all pairs, and the rank-sum formula against explicit pair counts.
@@ -1277,7 +1269,7 @@ Validation & FN & 30 & \(0.092\) & \(0.354\) & \(0.546\) \\
 \centering
 \small
 \setlength{\tabcolsep}{5pt}
-\caption{Robustness of the direction score \(D\) (all-layer mean attention). CI: 95\% bootstrap interval over samples. Null: \(D\) after shuffling attention within each sample (200 permutations; mean and 2.5--97.5 percentiles). Residual: the same pair statistic computed on \(|s|\) instead of attention, the probability that the supporting member of a pair has the larger magnitude (0.5 means the bins match magnitude well). Pooled: an earlier variant that forms pairs across samples from within-sample percentiles.}
+\caption{Robustness of the directional preference score \(D\) (all-layer mean attention). CI: 95\% bootstrap interval over samples. Null: \(D\) after shuffling attention within each sample (200 permutations; mean and 2.5--97.5 percentiles). Residual: the same pair statistic computed on \(|s|\) instead of attention, the probability that the supporting member of a pair has the larger magnitude (0.5 means the bins match magnitude well). Pooled: an earlier variant that forms pairs across samples from within-sample percentiles.}
 \label{tab:dscore}
 \begin{tabular}{lrcccccc}
 \toprule
@@ -1291,15 +1283,15 @@ FN & 16,149 & 0.541 (0.527, 0.555) & 0.499 [0.484, 0.515] & 0.539 & 0.536 & 0.50
 \end{tabular}
 \end{table}
 
-\textbf{Robustness.} Table~\ref{tab:dscore} shows that \(D\) does not depend on the number of magnitude bins, that the bins leave little residual magnitude difference between supporting and opposing species, and that shuffling attention within samples returns \(D=0.5\). The departures from 0.5 in true positives and true negatives exceed the shuffled range, but they are small, and they have opposite signs for the two predicted classes. Expressed in terms of the IG sign rather than support, the healthy-supporting member of a pair receives more attention with probability 0.515 (TP), 0.528 (TN), 0.561 (FP) and 0.541 (FN): a weak, constant lean toward healthy-supporting species, whichever class the model predicts. For individual last-layer heads, \(D\) ranges from 0.486 to 0.519 in true positives and from 0.480 to 0.541 in true negatives.
+\textbf{Robustness.} Table~\ref{tab:dscore} shows that \(D\) does not depend on the number of magnitude bins, that the bins leave little residual magnitude difference between supporting and opposing species, and that shuffling attention within samples returns \(D=0.5\). The departures from 0.5 in true positives and true negatives exceed the shuffled range, but they are small, and they have opposite signs for the two predicted classes. Expressed in terms of the IG sign rather than support, the healthy-supporting member of a pair receives more attention with probability 0.515 (TP), 0.528 (TN), 0.561 (FP) and 0.541 (FN): a weak, constant lean toward healthy-supporting species, whichever class the model predicts. For individual final-layer heads, \(D\) ranges from 0.486 to 0.519 in true positives and from 0.480 to 0.541 in true negatives.
 
 \textbf{Partial correlation.} An alternative control for magnitude is the partial Spearman correlation of attention with \(s\) given \(|s|\). Its median is \(-0.03\) for true positives (positive in 42\% of samples) and \(0.07\) for true negatives (75\%), with the same sign pattern as \(D\).
 
 \textbf{Pearson correlation.} With Pearson instead of Spearman correlation on the raw values, the median correlation of all-layer attention with \(|s|\) is 0.36 for true positives and 0.40 for true negatives, and with \(s\) 0.04 and 0.20.
 
-\textbf{Top-ranked species.} In samples with at least 20 present species, 54\% (TP) and 55\% (TN) of present species support the prediction. Among the ten species with the highest all-layer attention, 57\% and 60\% do (61\% and 57\% for the last-layer mean), compared with 63\% and 60\% among the ten with the largest \(|s|\). Individual last-layer heads range from 49\% to 62\% in true positives and from 52\% to 62\% in true negatives, lowest for head 7 and highest for head 1.
+\textbf{Top-ranked species.} In samples with at least 20 present species, 54\% (TP) and 55\% (TN) of present species support the prediction. Among the ten species with the highest all-layer mean attention, 57\% and 60\% do (61\% and 57\% for final-layer attention), compared with 63\% and 60\% among the ten with the largest \(|s|\). Individual final-layer heads range from 49\% to 62\% in true positives and from 52\% to 62\% in true negatives, lowest for head 7 and highest for head 1.
 
-\textbf{Attention on absent species.} Softmax attention assigns weight to every token, including the absent species, which carry zero attribution. The median share of \texttt{[CLS]} attention on absent species is 51\% for the all-layer mean (58\% for true positives, 43\% for true negatives, which have more present species) and 90\% for the last-layer mean (92\% and 88\%). The median attention of \texttt{[CLS]} to itself is below 0.1\%.
+\textbf{Attention on absent species.} Softmax attention assigns weight to every token, including the absent species, which carry zero attribution. The median share of \texttt{[CLS]} attention on absent species is 51\% for the all-layer mean (58\% for true positives, 43\% for true negatives, which have more present species) and 90\% for final-layer attention (92\% and 88\%). The median attention of \texttt{[CLS]} to itself is below 0.1\%.
 
 % [Unreferenced, kept for later drafts] Figure: the attention vs signed-support hexbin of Figure 3 repeated for the
 % all-layer mean, the last-layer mean and each last-layer head (images/pooled_attn_vs_s_hexbin.png).
