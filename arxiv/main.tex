@@ -82,51 +82,36 @@
 \maketitle
 
 \begin{abstract}
-Microbiome foundation models such as BiomeGPT
-\cite{biomegpt2026} use classification-token
-(\texttt{[CLS]}) attention weights to identify microbial
-species important to their predictions. We investigate
-how these weights relate to species-level attributions
-in a BiomeGPT-style transformer pretrained through
-masked abundance reconstruction and subsequently
-fine-tuned for inflammatory bowel disease (IBD)
-classification. Using Integrated Gradients (IG)
-\cite{sundararajan2017axiomatic}, we propose a
-source-derived baseline that preserves species identity
-while attributing abundance variation to the
-IBD--healthy logit margin.
+Does higher attention indicate stronger support for
+a prediction outcome? We investigate this question in a
+BiomeGPT-style transformer for inflammatory bowel
+disease (IBD) classification. We propose a
+source-derived Integrated Gradients (IG) baseline
+that preserves species identity while removing
+abundance, and a directional consistency score
+that quantifies whether a species supports the
+same class across microbiomes.
 
-Across 7,390 samples, attention averaged over all
-layers and heads correlated moderately with attribution
-magnitude (median within-sample Spearman $\rho=0.43$
-for true positives and $0.40$ for true negatives)
-but weakly with signed support for the prediction
-($0.06$ and $0.13$, respectively). We introduce a
-directional consistency score to characterize how
-individual species' attributions vary across microbial
-communities. Despite comparable validation AUROCs
-(0.979 and 0.981, respectively), the pretrained
-transformer's IG attributions exhibited greater
-directional heterogeneity than Random Forest TreeSHAP
-(19.6\% versus 5.4\% of species) and aligned less
-frequently with class-specific training prevalence
-(63\% versus 79\%).
+Across 7,390 samples, \texttt{[CLS]} attention
+correlated moderately with attribution magnitude
+(median Spearman $\rho=0.43$ and $0.40$ for true
+positives and negatives) but weakly with signed
+support ($0.06$ and $0.13$). Despite comparable
+validation AUROCs (0.979 versus 0.981), transformer
+IG identified more directionally heterogeneous
+species than Random Forest TreeSHAP (19.6\% versus
+5.4\% of 240 species).
 
-These findings highlight the limitations of attention
-and population-level attribution rankings in
-identifying taxa that support or oppose individual
-predictions. The proposed IG baseline and directional
-consistency score provide tools for prioritizing
-candidate microbial biomarkers and investigating
-how surrounding microbial communities influence
-species-level attributions. The greater directional
-heterogeneity observed in the pretrained transformer
-motivates further investigation into whether
-self-supervised pretraining captures community
-structure that informs downstream disease classification.
-Code is available at
-\url{https://github.com/nohren/token-source-attribution}.
+Sample-level attribution reveals opposing contributions
+that attention cannot distinguish and population
+averages can conceal. Comparing the pretrained
+transformer with a Random Forest provides a reference
+for investigating whether self-supervised pretraining
+captures context-dependent relationships among
+microbial species relevant to disease classification.
+Code is available at \url{https://github.com/nohren/token-source-attribution}.
 \end{abstract}
+
 \section{Introduction}
 
 BiomeGPT is a transformer foundation model for gut
