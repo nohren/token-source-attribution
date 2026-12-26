@@ -89,6 +89,97 @@ def display_random_monotonic_abundance_token_charts(
     }
 
 
+def display_sample_abundance_panels(
+    sample_id: str = "CSM79HM9_P",
+    jsonl_path: str | Path = "results/results_one/test_IG_output.jsonl",
+    species_vocab_path: str | Path = "src/token_source_attributor/data/species_vocab.txt",
+    top_k: int = 10,
+    low_abundance_sequence: tuple[int, ...] = (5, 4, 3, 2, 1, 0, 0, 0, 0, 0),
+    display_output: bool = True,
+) -> dict[str, Any]:
+    """Signed IG and [CLS] attention for one sample, in two panels of the same sample.
+
+    Top panel: one species per bin of ``low_abundance_sequence`` (largest |IG| within the bin).
+    Bottom panel: the sample's ``top_k`` most abundant species.
+    Under the source-derived baseline the species IG is 0, so signed IG is the abundance IG.
+    Color intensity is normalized within each row; each row label gives the value of its darkest token.
+    """
+    sample = _find_sample(jsonl_path, sample_id)
+    species_vocab = _load_species_vocab(species_vocab_path)
+    panels = {
+        "Low-abundance and absent species": _select_tokens_by_abundance_sequence(
+            sample["tokens"], list(low_abundance_sequence)
+        ),
+        "High-abundance species": _select_top_tokens(sample["tokens"], top_k=top_k),
+    }
+
+    panel_html = []
+    for panel_title, tokens in panels.items():
+        ig_max = max(abs(float(token["ig_species_plus_abundance"])) for token in tokens)
+        attention_max = max(float(token["cls_score"]) for token in tokens)
+        panel_html.append(
+            f"""
+            <div style="display:grid;gap:8px;">
+              <div style="font-size:14px;font-weight:700;">{html.escape(panel_title)}</div>
+              {_build_metric_row_html(f'Signed IG (darkest |IG| = {ig_max:.3g})', tokens, species_vocab, 'ig_species_plus_abundance', use_diverging_ig_scale=True)}
+              {_build_metric_row_html(f'Attention (darkest = {attention_max:.3g})', tokens, species_vocab, 'cls_score', rgb=(37, 99, 235))}
+            </div>
+            """
+        )
+
+    dashboard_html = f"""
+    <div style="font-family:sans-serif;line-height:1.5;">
+      <article style="border:1px solid #d8d8d8;border-radius:12px;padding:16px;background:#fcfcfc;">
+        <div style="margin-bottom:10px;">
+          <div style="font-weight:700;">{html.escape(sample['prediction_type']).replace('_', ' ').title()}</div>
+          <div style="color:#555;font-size:13px;">{_format_sample_metadata(sample)}</div>
+        </div>
+        <div style="display:grid;gap:18px;">{''.join(panel_html)}</div>
+      </article>
+    </div>
+    """
+
+    if display_output:
+        from IPython.display import HTML, display
+
+        display(HTML(dashboard_html))
+
+    rows = [
+        {
+            "panel": panel_title,
+            "species": _get_species_name(species_vocab[int(token["species_id"])]).removeprefix("s__").replace("_", " "),
+            "abundance_bin": int(token["abundance_bin"]),
+            "signed_ig": float(token["ig_species_plus_abundance"]),
+            "attention": float(token["cls_score"]),
+        }
+        for panel_title, tokens in panels.items()
+        for token in tokens
+    ]
+
+    return {
+        "sample": {key: value for key, value in sample.items() if key != "tokens"},
+        "panels": panels,
+        "rows": rows,
+        "html": dashboard_html,
+    }
+
+
+def _find_sample(jsonl_path: str | Path, sample_id: str) -> dict[str, Any]:
+    """The sample record with this sample_id (plus its batch_index) from a batch-record IG jsonl."""
+    needle = f'"sample_id": {json.dumps(sample_id)}'
+    with Path(jsonl_path).open(encoding="utf-8") as jsonl_file:
+        for line in jsonl_file:
+            if needle not in line:  # skip parsing batches that cannot contain the sample
+                continue
+            record = json.loads(line)
+            if record.get("record_type") != "batch":
+                continue
+            for sample in record.get("samples", []):
+                if sample.get("sample_id") == sample_id:
+                    return {"batch_index": record.get("batch_index"), **sample}
+    raise ValueError(f"sample {sample_id!r} not found in {jsonl_path}")
+
+
 def _load_species_vocab(species_vocab_path: str | Path) -> list[str]:
     with Path(species_vocab_path).open(encoding="utf-8") as vocab_file:
         return [line.strip() for line in vocab_file if line.strip()]
@@ -194,14 +285,7 @@ def _build_sample_card_html(
     species_vocab: list[str],
     selected_tokens: list[dict[str, Any]],
 ) -> str:
-    metadata = (
-        f"sample={html.escape(str(sample['sample_id']))} | "
-        f"study={html.escape(str(sample['study_id']))} | "
-        f"disease={html.escape(str(sample['disease']))} | "
-        f"label={sample['label']} pred={sample['pred']} | "
-        f"prob_ibd={float(sample['prob_ibd']):.3f} | "
-        f"batch={sample['batch_index']}"
-    )
+    metadata = _format_sample_metadata(sample)
 
     return f"""
     <article style="border:1px solid #d8d8d8;border-radius:12px;padding:16px;background:#fcfcfc;">
@@ -217,6 +301,17 @@ def _build_sample_card_html(
       </div>
     </article>
     """
+
+
+def _format_sample_metadata(sample: dict[str, Any]) -> str:
+    return (
+        f"sample={html.escape(str(sample['sample_id']))} | "
+        f"study={html.escape(str(sample['study_id']))} | "
+        f"disease={html.escape(str(sample['disease']))} | "
+        f"label={sample['label']} pred={sample['pred']} | "
+        f"prob_ibd={float(sample['prob_ibd']):.3f} | "
+        f"batch={sample['batch_index']}"
+    )
 
 
 def _select_top_tokens(tokens: list[dict[str, Any]], top_k: int) -> list[dict[str, Any]]:

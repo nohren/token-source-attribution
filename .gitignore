@@ -236,3 +236,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# LaTeX build outputs for the paper (rebuild with: cd arxiv && latexmk -pdf main.tex)
+arxiv/*.aux
+arxiv/*.bbl
+arxiv/*.blg
+arxiv/*.fdb_latexmk
+arxiv/*.fls
+arxiv/*.log
+arxiv/*.out
+arxiv/*.synctex.gz
+arxiv/main.pdf
