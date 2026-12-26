@@ -82,33 +82,32 @@
 \maketitle
 
 \begin{abstract}
-Does higher attention indicate stronger support for
-a prediction outcome? We investigate this question in a
-BiomeGPT-style transformer for inflammatory bowel
-disease (IBD) classification. We propose a
-source-derived Integrated Gradients (IG) baseline
-that preserves species identity while removing
-abundance, and a directional consistency score
-that quantifies whether a species supports the
-same class across microbiomes.
+Does greater \texttt{[CLS]} attention indicate stronger
+support for the predicted class? We study a BiomeGPT-style
+transformer fine-tuned for inflammatory bowel disease (IBD)
+classification. We propose a source-derived Integrated
+Gradients (IG) baseline that preserves species identity
+while setting abundance to zero, and a directional consistency
+score that measures how consistently a species supports
+the same class across microbiomes.
 
-Across 7,390 samples, \texttt{[CLS]} attention
-correlated moderately with attribution magnitude
-(median Spearman $\rho=0.43$ and $0.40$ for true
-positives and negatives) but weakly with signed
-support ($0.06$ and $0.13$). Despite comparable
-validation AUROCs (0.979 versus 0.981), transformer
-IG identified more directionally heterogeneous
-species than Random Forest TreeSHAP (19.6\% versus
-5.4\% of 240 species).
+Across 7,390 samples, attention averaged over all layers
+and heads correlated weakly with signed support for the
+predicted class (median within-sample Spearman $\rho=0.06$
+for true positives and $0.13$ for true negatives) but
+moderately with contribution magnitude ($0.43$ and
+$0.40$, respectively).
 
-Sample-level attribution reveals opposing contributions
-that attention cannot distinguish and population
-averages can conceal. Comparing the pretrained
-transformer with a Random Forest provides a reference
-for investigating whether self-supervised pretraining
-captures context-dependent relationships among
-microbial species relevant to disease classification.
+To compare directional consistency across models, we
+evaluated the pretrained transformer alongside a Random
+Forest. Despite similar validation AUROCs (0.979 and
+0.981), transformer IG identified more directionally
+heterogeneous species than Random Forest TreeSHAP
+(19.6\% versus 5.4\% of 240 species). 
+These findings motivate further investigation into
+whether self-supervised pretraining captures
+context-dependent relationships among microbial
+species that are relevant to disease classification.
 Code is available at \url{https://github.com/nohren/token-source-attribution}.
 \end{abstract}
 
@@ -126,32 +125,28 @@ for downstream disease classification, and its
 attention weights are used to identify microbial
 species important to the prediction.
 
-Although attention weights quantify how much attention
-each token receives, it remains unclear whether the
-most attended species are also those contributing
-most strongly to the model's classification decision.
-Furthermore, attention weights are nonnegative and
-cannot directly distinguish evidence supporting a
-prediction from evidence opposing it
-\cite{liu2022rethinking}. These observations motivate
-the following question:
+A species may contribute strongly to the model's output
+while opposing the predicted class. Attention weights are
+nonnegative and do not explicitly encode this distinction
+\cite{liu2022rethinking}. Whether the model nevertheless
+assigns greater attention to species that support its
+prediction is an empirical question.
 
 \begin{quote}
-\emph{Do microbial species receiving greater
-\texttt{[CLS]} attention contribute more strongly
-to the model's classification decision, and does
-attention preferentially identify species supporting
-that decision?}
+\emph{Does greater \texttt{[CLS]} attention indicate stronger
+support for the predicted class?}
 \end{quote}
 
 We investigate this question using Integrated Gradients
 (IG) \cite{sundararajan2017axiomatic} in a BiomeGPT-style
 transformer fine-tuned for inflammatory bowel disease
-(IBD) classification. By attributing the IBD--healthy
-logit margin relative to a zero-abundance baseline that
-preserves species identity, we quantify both the
-magnitude and direction of microbial evidence within
-individual samples.
+(IBD) classification. We attribute the change in the
+IBD--healthy logit margin relative to a zero-abundance
+baseline that preserves species identity. Within each
+sample, we compare attention with signed support for the
+predicted class and with contribution magnitude. A species
+that strongly opposes the predicted class has negative
+signed support but a large contribution magnitude.
 
 Our contributions are threefold.
 
@@ -163,11 +158,11 @@ Our contributions are threefold.
     numerical accuracy against four alternative baselines.
 
     \item \textbf{Attention and directional consistency.}
-    We quantify the relationship between \texttt{[CLS]}
-    attention and species-level attribution and introduce
-    a directional consistency score to characterize how
-    individual species contribute across microbial
-    communities.
+    We compare \texttt{[CLS]} attention with signed support
+    for the predicted class and with contribution magnitude.
+    We introduce a directional consistency score to measure
+    how consistently each species supports the same class
+    across microbiomes.
 
     \item \textbf{Cross-model comparison.}
     We compare transformer IG with Random Forest
@@ -350,10 +345,11 @@ s_i =
 -IG_i & \text{if the model predicts healthy.}
 \end{cases}
 \]
-Whereas positive \(IG_i\) supports IBD, positive
-\(s_i\) supports the predicted class and negative
-\(s_i\) opposes it. The attribution magnitude
-\(|s_i|=|IG_i|\) is independent of attribution direction.
+Positive \(IG_i\) supports IBD and negative \(IG_i\)
+supports the healthy class, regardless of the prediction.
+Positive \(s_i\) supports the predicted class and negative
+\(s_i\) opposes it. Contribution magnitude is unchanged
+by this choice of orientation: \(|s_i|=|IG_i|\).
 
 \paragraph{Attention and attribution agreement.}
 We evaluate three forms of \texttt{[CLS]} attention
@@ -375,7 +371,7 @@ over present species.
 
 \paragraph{Directional preference.}
 To assess whether attention preferentially identifies
-supporting species at comparable attribution magnitudes,
+supporting species at comparable contribution magnitudes,
 we divide present species into ten equal-count bins
 of \(|s|\) within each sample. The directional
 preference score \(D\) is the fraction of supporting--opposing pairs
@@ -670,26 +666,25 @@ pre-LayerNorm interpolation, both produce similar
 aggregate attention--attribution relationships
 (Appendix~\ref{app:preln}).
 
-\subsection{Relationship between attention and attribution magnitude}
+\subsection{Greater attention is more strongly associated with contribution magnitude than with support for the predicted class}
 \label{sec:res_magnitude}
 \label{sec:res_allocation}
 \suppressfloats[t]
-Across 7,390 samples, all-layer mean attention
-correlated moderately with attribution magnitude
-\(|s|\). Species receiving greater attention tended
-to have larger attribution magnitudes, whether they
-supported or opposed the prediction.
-
-Median within-sample Spearman correlations with
-\(|s|\) were 0.43 for true positives and 0.40 for
-true negatives, with positive correlations in more
-than 99\% of samples. Similar correlations were
-observed for false positives (0.41) and false
-negatives (0.36). Correlations with signed support
-\(s\) remained weak across all four classification
-outcomes, ranging from $-0.05$ to $0.13$
+Across 7,390 samples, greater all-layer mean \texttt{[CLS]}
+attention was only weakly associated with stronger support
+for the predicted class. Median within-sample Spearman
+correlations between attention and signed support \(s\)
+were 0.06 for true positives and 0.13 for true negatives.
+Across all four classification outcomes, these correlations
+ranged from $-0.05$ to $0.13$
 (Figure~\ref{fig:per_sample_spearman},
 Table~\ref{tab:summary}).
+
+Attention correlated moderately with contribution magnitude
+\(|s|\), with positive correlations in more than 99\% of
+samples. Median correlations were 0.43 for true positives,
+0.40 for true negatives, 0.41 for false positives, and
+0.36 for false negatives.
 
 \begin{figure}[H]
     \centering
@@ -697,9 +692,9 @@ Table~\ref{tab:summary}).
     {images/per_sample_spearman_box.png}
     \caption{
     \textbf{All-layer mean attention exhibits the
-    strongest association with attribution magnitude.}
+    strongest association with contribution magnitude.}
     Within-sample Spearman correlations with signed
-    support \(s\) (top) and attribution magnitude
+    support \(s\) (top) and contribution magnitude
     \(|s|\) (bottom). Boxes show medians and
     interquartile ranges, with whiskers spanning
     the 5th--95th percentiles. ``Last-layer mean''
@@ -712,14 +707,14 @@ Table~\ref{tab:summary}).
 This relationship persisted across classification
 outcomes and the supervised validation split.
 In contrast, final-layer attention exhibited little
-correlation with attribution magnitude (Table~\ref{tab:summary}).
+correlation with contribution magnitude (Table~\ref{tab:summary}).
 
 \begin{table}[H]
 \centering
 \small
 \caption{
 \textbf{The association between all-layer mean attention
-and attribution magnitude persists across classification
+and contribution magnitude persists across classification
 outcomes.} Values report median within-sample Spearman
 correlations and the directional preference score \(D\), where
 \(D=0.5\) indicates no directional preference.
@@ -747,11 +742,12 @@ TN, validation & 397 & 0.12 & \textbf{0.40} & 0.517 & 0.01 \\
 \end{tabular}
 \end{table}
 
-Among species of comparable attribution magnitude,
-attention favored the supporting species in 48.5\%
-of comparisons for true positives and 52.8\% for
-true negatives, close to the 50\% expected under
-random ordering.
+To isolate direction, we paired species of comparable
+contribution magnitude within each sample. The species
+supporting the predicted class received greater all-layer
+mean attention than the opposing species in 48.5\% of pairs
+for true positives and 52.8\% for true negatives, close
+to the 50\% expected under random ordering.
 
 \begin{figure}[H]
     \centering
@@ -759,9 +755,9 @@ random ordering.
     {images/pooled_attn_vs_s_hexbin_main.png}
     \caption{
     \textbf{Highly attended species can strongly
-    support or oppose the same prediction.}
+    support or oppose the predicted class.}
     All-layer mean attention (left) increases with
-    attribution magnitude on both sides of zero,
+    contribution magnitude on both sides of zero,
     producing a V-shaped relationship; final-layer
     attention (right, ``Last layer'') does not. Gray
     indicates density across 496,218 present-species
@@ -774,10 +770,10 @@ random ordering.
     \label{fig:pooled_attn_vs_s}
 \end{figure}
 
-Together, these findings suggest that highly attended
-species tend to have larger attribution magnitudes,
-while attention alone provides little indication of
-attribution direction.
+Thus, highly attended species tended to have large
+contributions in either direction. Greater attention
+did not reliably indicate stronger support for the
+predicted class.
 Additional analyses are provided in
 Appendix~\ref{app:persample}.
 
@@ -814,8 +810,8 @@ or negative mean IG
     \label{fig:clinical_polarity_comparison}
 \end{figure}
 
-Both species receive substantial attention while
-supporting opposing classifications across microbiomes
+Both species receive substantial attention yet favor
+IBD in some microbiomes and the healthy class in others
 (Figure~\ref{fig:attribution_cancellation}).
 For \textit{Roseburia} sp.\ CAG 303, signed IG
 increases with abundance in healthy samples and
@@ -861,7 +857,7 @@ scored 0.024 and 0.101, respectively
     \small
     \setlength{\tabcolsep}{7pt}
     \caption{
-    \textbf{Species with large attribution magnitudes
+    \textbf{Species with large contribution magnitudes
     can be directionally consistent or heterogeneous.}
     The five species with the largest
     $\mathbb{E}[|IG_i|]$ in each group. Attributions are reported in logits
@@ -903,25 +899,21 @@ scored 0.024 and 0.101, respectively
     \end{tabular}
 \end{table}
 
-Attention alone cannot establish attribution
-direction, and averaging signed IG across samples
-can conceal attribution magnitude through
-cancellation. Sample-specific attribution reveals
-that some species consistently support one
-classification, whereas others support either
-classification depending on the surrounding microbial
-community. The directional consistency score \(C_i\)
-distinguishes these directionally consistent and
-directionally heterogeneous species.
+Averaging signed IG across samples can conceal large
+contributions when positive and negative values cancel.
+The directional consistency score \(C_i\) distinguishes
+species that consistently favor one class from those
+that favor different classes across microbiomes.
 
 \subsection{Cross-model comparison of species-level attributions}
 \label{sec:cross_model}
 
-Do models with similar predictive performance rely
-on similar microbial evidence? We trained a Random
-Forest on the same features and supervised training
-split as the transformer and computed TreeSHAP
-attributions using a zero-abundance reference.
+To assess whether classifiers with similar predictive
+performance assign similar contributions to individual
+species, we trained a Random Forest on the same features
+and supervised training split as the transformer. We
+computed TreeSHAP attributions using a zero-abundance
+reference.
 Because TreeSHAP attributes the predicted IBD
 probability and IG the logit margin, we compare
 attribution directions, rankings and \(C_i\) rather
@@ -983,7 +975,7 @@ healthy-supporting mean IG attribution.
 
 \paragraph{Directional consistency across microbial communities.}
 Across the same 240 species, individual species more
-consistently supported the same classification under
+consistently supported the same class under
 TreeSHAP than under IG, with median directional
 consistency scores \(C_i\) (Section~\ref{sec:metrics})
 of 0.98 and 0.76, respectively.
@@ -992,7 +984,7 @@ heterogeneous ($C_i \leq 0.30$), compared with
 13 (5.4\%) under TreeSHAP.
 
 Directionally heterogeneous species also ranked among
-the transformer's largest attribution magnitudes.
+the transformer's largest contribution magnitudes.
 \textit{Faecalitalea cylindroides} ranked 11th
 by mean \(|IG_i|\), whereas the forest's highest-ranked
 directionally heterogeneous species ranked 162nd by
@@ -1006,7 +998,7 @@ mean absolute TreeSHAP attribution
 
     \caption{
     \textbf{Directionally heterogeneous species rank
-    among the largest attribution magnitudes under IG.}
+    among the largest contribution magnitudes under IG.}
     The five species with the largest mean attribution
     magnitude per model among those with
     $C_i \leq 0.30$. Labels indicate magnitude
@@ -1023,35 +1015,32 @@ with class-specific training prevalence and assigns
 more consistent attribution directions to individual
 species. Transformer IG more frequently identifies
 directionally heterogeneous species, including
-species with large attribution magnitudes.
+species with large contribution magnitudes.
 
 
 \section{Discussion}
 
 \subsection{What attention captures}
 
-Within individual microbiomes, all-layer mean
-\texttt{[CLS]} attention moderately reflects attribution
-magnitude but provides limited information about
-attribution direction. This relationship depends on how
-attention is aggregated, with final-layer attention
-exhibiting substantially weaker associations.
+Within a microbiome, a species receiving high all-layer
+mean \texttt{[CLS]} attention may strongly support or
+strongly oppose the predicted class. Attention alone
+offers little guidance about which interpretation applies.
+Even the association with contribution magnitude weakens
+substantially when attention is restricted to the final layer.
 
-Population-level rankings introduce an additional
-limitation. Opposing attributions across samples can
-cancel, leaving species with large attribution
-magnitudes with near-zero mean signed IG. Combining
-attribution magnitude with directional consistency
-distinguishes directionally consistent species from
-directionally heterogeneous species.
+Across microbiomes, a different ambiguity arises. A mean
+signed IG near zero can reflect small contributions or
+large contributions that cancel. Examining mean absolute
+IG alongside directional consistency helps distinguish
+these cases.
 
 \subsection{Community context and representation learning}
 
-The observation that identical species-abundance tokens
-can receive opposing attributions across samples raises
-a natural question: \emph{Which characteristics of the
-surrounding microbial community determine whether a
-species supports disease or healthy classification?}
+Identical species-abundance tokens can receive opposing
+attributions across samples. This motivates examining
+which features of the surrounding microbial community
+are associated with changes in the class a species supports.
 
 Clustering microbiomes by phylogenetic composition
 using UniFrac could reveal whether directionally
@@ -1092,7 +1081,7 @@ pretraining to community-dependent attribution.
 \label{sec:discussion_limits}
 
 Directionally consistent species with large
-attribution magnitudes may represent candidate
+contribution magnitudes may represent candidate
 biomarkers, while directionally heterogeneous species
 may motivate hypotheses about microbial community
 interactions. Attribution direction describes how the
@@ -1119,26 +1108,25 @@ self-supervised pretraining and supervised fine-tuning.
 
 \section{Conclusion}
 
-In a BiomeGPT-style transformer fine-tuned for IBD
-classification, all-layer mean \texttt{[CLS]} attention
-correlates moderately with the attribution magnitude
-of species-level Integrated Gradients (IG) attributions
-but weakly with their attribution direction. Our
-source-derived baseline preserves
-species identity while attributing abundance variation,
-distinguishing microbial evidence supporting and
-opposing individual predictions.
+Greater \texttt{[CLS]} attention did not reliably indicate
+stronger support for the predicted class. In our BiomeGPT-style
+IBD classifier, attention averaged across layers and heads
+correlated weakly with signed support and moderately with
+contribution magnitude. Our source-derived IG baseline
+preserved species identity while setting abundance to zero,
+allowing us to distinguish species whose abundances supported
+the predicted class from those whose abundances opposed it.
 
 Despite comparable predictive performance,
 species-level attributions varied more in direction
 across samples under transformer IG than under Random
 Forest TreeSHAP, and aligned less often with
 class-specific training prevalence. These findings
-demonstrate that predictive agreement does not imply
-attribution agreement.
+demonstrate that similar predictive performance can
+coexist with different species-level attributions.
 
 Characterizing species-level attributions by both
-attribution magnitude and directional consistency provides
+contribution magnitude and directional consistency provides
 a framework for prioritizing candidate biomarkers,
 investigating community-dependent predictive
 relationships, and exploring the role of self-supervised
