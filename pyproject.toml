@@ -11,7 +11,8 @@ dev = [
     "captum",
     "numpy",
     "pandas",
-    "pytest"
+    "pytest",
+    "scipy"
 ]
 
 [build-system]

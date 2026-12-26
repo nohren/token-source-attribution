@@ -33,7 +33,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.transforms as mtransforms
 from matplotlib.lines import Line2D
-from scipy.stats import rankdata
+
+from token_source_attributor.metrics import (directional_consistency, ordinal_rank, partial_spearman,
+                                            spearman, spearman_fisher_ci)
 
 MIN_PREVALENCE = 0.05
 TOP_PER_DIRECTION = 10
@@ -85,37 +87,21 @@ def species_statistics(d: dict) -> dict:
     for m, A in d["attr"].items():
         mean = np.where(eligible, A.sum(axis=0) / denom, np.nan)
         mean_abs = np.where(eligible, np.abs(A).sum(axis=0) / denom, np.nan)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            s["consistency"][m] = np.where(mean_abs > 0, np.abs(mean) / mean_abs, np.nan)   # undefined if E|a| = 0
+        s["consistency"][m] = directional_consistency(mean, mean_abs)                     # NaN if E|a| = 0
         s["mean"][m], s["mean_abs"][m] = mean, mean_abs
         for d_name, key in (("healthy", mean), ("IBD", -mean)):       # rank 1 = most negative / most positive
-            s["dir_rank"][(m, d_name)] = _rank(np.where(eligible, key, np.inf))
-        s["abs_rank"][m] = _rank(np.where(eligible, -mean_abs, np.inf))
+            s["dir_rank"][(m, d_name)] = ordinal_rank(np.where(eligible, key, np.inf))
+        s["abs_rank"][m] = ordinal_rank(np.where(eligible, -mean_abs, np.inf))
     s["train_prevalence"] = {lab: d["train_present"][d["train_label"] == lab].mean(axis=0) for lab in (0, 1)}
     return s
-
-
-def _rank(key: np.ndarray) -> np.ndarray:
-    r = np.empty(len(key), int)
-    r[np.argsort(key, kind="stable")] = np.arange(1, len(key) + 1)
-    return r
 
 
 def pair_statistics(d: dict, i: int) -> dict:
     """Spearman between IG and TreeSHAP over the samples containing species i, and the partial one given abundance."""
     p = d["present"][:, i]
-    x, y, z = (rankdata(v) for v in (d["attr"]["transformer"][p, i], d["attr"]["forest"][p, i], d["abundance"][p, i]))
-    rxy, rxz, ryz = _pearson(x, y), _pearson(x, z), _pearson(y, z)
-    n = int(p.sum())
-    half = 1.96 * 1.06 / np.sqrt(n - 3)                 # Fisher z interval with the Spearman variance factor
-    return {"n": n, "rho": rxy, "ci": (np.tanh(np.arctanh(rxy) - half), np.tanh(np.arctanh(rxy) + half)),
-            "partial": (rxy - rxz * ryz) / np.sqrt((1 - rxz ** 2) * (1 - ryz ** 2))}
-
-
-def _pearson(a, b):
-    a, b = a - a.mean(), b - b.mean()
-    den = np.sqrt((a * a).sum() * (b * b).sum())
-    return (a * b).sum() / den if den > 0 else np.nan
+    ig, shap, abundance = d["attr"]["transformer"][p, i], d["attr"]["forest"][p, i], d["abundance"][p, i]
+    rho, n = spearman(ig, shap), int(p.sum())
+    return {"n": n, "rho": rho, "ci": spearman_fisher_ci(rho, n), "partial": partial_spearman(ig, shap, abundance)}
 
 
 # ---------------------------------------------------------------- selections
