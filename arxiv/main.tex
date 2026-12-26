@@ -394,18 +394,18 @@ toward the same class across microbial communities,
 we define
 \[
 C_i =
-\frac{|\mathbb{E}[v_i]|}
-{\mathbb{E}[|v_i|]}
+\frac{|\mathbb{E}[IG_i]|}
+{\mathbb{E}[|IG_i|]}
 \in[0,1],
 \]
-where \(v_i\) denotes the signed IG or TreeSHAP
+where \(IG_i\) denotes the signed IG or TreeSHAP
 attribution of species \(i\) relative to the IBD class,
 and expectations are over samples containing it.
 Values approaching one indicate directionally
 consistent contributions, while values approaching
 zero indicate increasingly balanced opposing
 contributions across samples / microbiomes. The score is undefined when
-\(\mathbb{E}[|v_i|]=0\).
+\(\mathbb{E}[|IG_i|]=0\).
 
 % \section{Methods}
 
@@ -792,12 +792,12 @@ Appendix~\ref{app:persample}.
 \label{sec:res_species}
 
 Population-level rankings can obscure variation in
-predictive contributions across individual microbiomes.
+predictive contributions across microbiomes.
 For example, \textit{Roseburia} sp.\ CAG 303 and
 \textit{Bacteroides faecis} rank fifth and seventh
 in mean attention, respectively, yet neither appears
-among the fifteen strongest IBD-supporting or
-healthy-supporting species by mean IG
+among the fifteen strongest contributors toward
+either classification by mean signed IG
 (Figure~\ref{fig:clinical_polarity_comparison}).
 
 \begin{figure}[H]
@@ -812,28 +812,29 @@ healthy-supporting species by mean IG
     {images/bottom_net_species.png}
 
     \caption{
-    Species rankings across 7,381 correctly classified
-    samples. The 233 species with at least 5\% prevalence
-    are ranked by their mean over samples in which they
-    are present. Left: mean \texttt{[CLS]} attention
-    across all layers and heads. Center and right:
-    largest positive and negative mean IG attributions,
-    respectively.
+    \textbf{Highly attended species can have near-zero
+    mean signed IG.} Species ranked by mean
+    \texttt{[CLS]} attention (left), positive mean IG
+    (center) and negative mean IG (right) across
+    correctly classified samples containing each species.
     }
     \label{fig:clinical_polarity_comparison}
 \end{figure}
 
-Both species receive substantial attention across
-positive and negative attribution values
+Both species receive substantial attention while
+supporting opposing classifications across microbiomes
 (Figure~\ref{fig:attribution_cancellation}).
-For \textit{Roseburia} sp.\ CAG 303, attribution
+For \textit{Roseburia} sp.\ CAG 303, signed IG
 increases with abundance in healthy samples and
 decreases in IBD samples (Spearman $\rho=0.25$
-and $-0.41$, respectively). Even at identical
-abundance bins, the same species can contribute
-toward opposing classifications across samples,
-reflecting the model's sensitivity to the surrounding
-microbial community.
+and $-0.41$, respectively).
+
+Even at identical abundance bins, both species
+exhibit opposing attribution signs. Since the
+displacement from the IG baseline is identical
+at fixed abundance, this variation reflects the
+model's sensitivity to the surrounding microbial
+community.
 
 \begin{figure}[H]
     \centering
@@ -841,173 +842,206 @@ microbial community.
     {images/cancelling_species_bfaecis_roseburia.png}
 
     \caption{
-    Each point represents a correctly classified sample
-    containing the indicated species. Left: signed IG
-    versus attention normalized by the sample's mean
-    attention over present species. Right: signed IG
-    versus abundance bin. Lines connect class-specific
-    median attributions over consecutive intervals of
-    ten abundance bins.
+    \textbf{The same species can support either
+    classification at fixed abundance.}
+    Each point represents a correctly classified
+    sample containing the species. Left: relative
+    attention versus signed IG. Right: signed IG
+    versus abundance, with class-specific medians
+    over intervals of ten bins.
     }
     \label{fig:attribution_cancellation}
 \end{figure}
 
-To distinguish species that consistently support
-one class from those exhibiting heterogeneous
-contributions across microbial communities, we
-define a magnitude-weighted directional consistency
-score,
+To quantify how consistently a species supports
+the same classification across microbial communities,
+we define a magnitude-weighted directional
+consistency score,
 \[
-C_i = \frac{|\mathbb{E}[a_i]|}
-           {\mathbb{E}[|a_i|]} \in [0,1],
+C_i = \frac{|\mathbb{E}[IG_i]|}
+           {\mathbb{E}[|IG_i|]} \in [0,1],
 \]
-where $a_i$ is the signed attribution of species $i$
-and expectations are over samples containing it.
-Values approaching 1 indicate directionally consistent
-contributions, while values approaching 0 indicate
-increasingly balanced contributions in opposing
-directions. The score is undefined when
-$\mathbb{E}[|a_i|]=0$.
+where expectations are over samples containing
+species $i$. Values approaching 1 indicate
+directionally consistent contributions, while
+values approaching 0 indicate increasingly balanced
+contributions in opposing directions. The score is
+undefined when $\mathbb{E}[|IG_i|]=0$.
 
+Of the 233 species present in at least 5\% of
+the 7,381 correctly classified samples, 57 exhibited
+high directional consistency ($C_i \geq 0.90$)
+and 43 exhibited substantial directional heterogeneity
+($C_i \leq 0.30$), using descriptive thresholds.
 \textit{B. faecis} and \textit{Roseburia} sp.\ CAG 303
-exhibit consistency scores of 0.024 and 0.101,
-respectively, identifying both as directionally
-heterogeneous contributors despite their high
-attention rankings.
+scored 0.024 and 0.101, respectively
+(Table~\ref{tab:consistency}).
 
-These examples illustrate two limitations of
-population-level interpretation. Mean attention
-obscures the direction of predictive contributions,
-while mean signed attribution can obscure their
-magnitude through cancellation. Examining signed
-attributions at the individual sample level preserves
-both properties and enables the characterization
-of species by the strength and directional consistency
-of their contributions across microbial communities.
+\begin{table}[H]
+    \centering
+    \small
+    \setlength{\tabcolsep}{7pt}
+    \caption{
+    \textbf{Strong contributions can be directionally
+    consistent or heterogeneous.}
+    The five species with the largest mean absolute IG
+    in each group. Attributions are reported in logits
+    and $C_i$ is computed from unrounded means.
+    }
+    \label{tab:consistency}
+    \smallskip
+    \begin{tabular}{@{}lrrrr@{}}
+        \toprule
+        Species & Prev.\ (\%)
+            & $\mathbb{E}[IG_i]$
+            & $\mathbb{E}[|IG_i|]$
+            & $C_i$ \\
+        \midrule
+        \multicolumn{5}{@{}l}{
+        \textit{IBD-supporting, $C_i \geq 0.90$}} \\
+        \textit{Bacteroides} sp.\ CAG 144       & 11.1 &  2.66 & 2.78 & 0.957 \\
+        \textit{Eisenbergiella massiliensis}    & 23.9 &  1.76 & 1.86 & 0.944 \\
+        \textit{Clostridium} sp.\ CAG 242       & 12.8 &  1.69 & 1.72 & 0.980 \\
+        \textit{Firmicutes} bacterium CAG 94    & 20.9 &  1.65 & 1.67 & 0.992 \\
+        \textit{Blautia hydrogenotrophica}      & 11.6 &  1.28 & 1.34 & 0.952 \\
+        \addlinespace
+        \multicolumn{5}{@{}l}{
+        \textit{Healthy-supporting, $C_i \geq 0.90$}} \\
+        \textit{Staphylococcus epidermidis}     &  5.2 & $-4.32$ & 4.32 & 1.000 \\
+        \textit{Akkermansia muciniphila}        & 38.5 & $-3.36$ & 3.37 & 0.997 \\
+        \textit{Megamonas hypermegale}          &  5.1 & $-3.14$ & 3.14 & 1.000 \\
+        \textit{Coprococcus eutactus}           & 22.7 & $-2.85$ & 2.86 & 0.999 \\
+        \textit{Bifidobacterium breve}          &  9.8 & $-1.94$ & 1.99 & 0.974 \\
+        \addlinespace
+        \multicolumn{5}{@{}l}{
+        \textit{Heterogeneous, $C_i \leq 0.30$}} \\
+        \textit{Roseburia} sp.\ CAG 303         &  6.7 & $-0.18$ & 1.73 & 0.101 \\
+        \textit{Faecalitalea cylindroides}      &  5.6 & $-0.19$ & 1.64 & 0.118 \\
+        \textit{Slackia isoflavoniconvertens}   & 24.5 &  0.04 & 1.07 & 0.039 \\
+        \textit{Bacteroides faecis}             & 17.6 & $-0.02$ & 1.02 & 0.024 \\
+        \textit{Firmicutes} bacterium CAG 145   & 15.2 &  0.06 & 0.84 & 0.077 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
 
+Attention alone cannot establish the direction of
+predictive contributions, and averaging signed IG
+across samples can conceal their magnitude through
+cancellation. Sample-specific attribution reveals
+that some species consistently support one
+classification, whereas others support either
+classification depending on the surrounding microbial
+community. Directional consistency provides a means
+of distinguishing these two patterns of model behavior.
 
 \subsection{Cross-model comparison of microbial attribution}
 \label{sec:cross_model}
 
 Do models with similar predictive performance rely
-on similar microbial evidence? To investigate this
-question, we trained a Random Forest on the same
-features and supervised training split as the
-transformer foundation model and computed TreeSHAP attributions using a zero-abundance reference.
+on similar microbial evidence? We trained a Random
+Forest on the same features and supervised training
+split as the transformer and computed TreeSHAP
+attributions using a zero-abundance reference.
 
-The Random Forest and transformer achieved nearly
-identical validation AUROCs (0.981 and 0.979,
-respectively) and agreed on 94.5\% of validation predictions.
-However, their attributions differed in two respects:
-alignment with training-set prevalence and directional
+The Random Forest and transformer achieved comparable
+validation AUROCs (0.981 and 0.979, respectively)
+and agreed on 94.5\% of predictions. Their
+attributions differed in two respects: alignment
+with training-set prevalence and directional
 consistency across microbial communities.
 
 \paragraph{Alignment with training-set prevalence.}
-For each species, we examined whether its mean
-attribution on validation samples favored the class
-in which it occurred more frequently during supervised
-training. Across 240 eligible species, this agreement
-was 79\% for Random Forest TreeSHAP and 63\% for
-transformer IG (Figure~\ref{fig:taxon_boxes}).
+Among the 240 species present in at least 5\% of
+the 704 validation samples correctly classified by
+the transformer, mean attribution favored the class
+in which the species was more prevalent during
+training for 79\% of species under TreeSHAP and
+63\% under IG (Figure~\ref{fig:taxon_boxes}).
 
 For example, \textit{Alistipes inops} occurs in
 19\% of healthy and 8\% of IBD training samples.
-While TreeSHAP associates its presence with healthy
-classification, the transformer ranks it eighth
-among its strongest IBD-supporting species.
-\textit{Firmicutes bacterium} CAG 110 exhibits
-a similar discrepancy. Conversely,
-\textit{Flavonifractor plautii} occurs in 84\%
-of IBD and 64\% of healthy training samples and
-ranks as the Random Forest's strongest IBD-supporting
-species, yet receives a healthy-supporting mean IG
-attribution.
+TreeSHAP assigns it a healthy-supporting mean
+attribution, whereas IG ranks it eighth among
+IBD-supporting species.
+Conversely, \textit{Flavonifractor plautii}
+occurs in 84\% of IBD and 64\% of healthy training
+samples and ranks as the forest's strongest
+IBD-supporting species, yet receives a
+healthy-supporting mean IG attribution.
 
 \begin{figure}[H]
     \centering
-     \includegraphics[
+    \includegraphics[
         width=\textwidth,
-        height=0.50\textheight,
+        height=0.72\textheight,
         keepaspectratio
-    ]
-    {images/taxon_attribution_boxes.png}
+    ]{images/taxon_attribution_boxes.png}
 
     \caption{
-    Cross-model comparison of the ten strongest
-    positive and negative mean attributions per model
-    (34 unique species). Attributions are evaluated
-    on 704 validation samples correctly classified
-    by the transformer (401 healthy, 303 IBD).
-    Rankings include 240 species with at least 5\%
-    prevalence in this subset, averaging over samples
-    containing each species. Training prevalence is
-    calculated separately over 6,746 supervised
-    training samples (3,583 healthy, 3,163 IBD).
-    Transformer IG attributes the IBD--healthy logit
-    margin and TreeSHAP attributes $P(\mathrm{IBD})$,
-    both relative to zero abundance. Boxes show
-    medians, interquartile ranges and 5th--95th
-    percentiles on inverse hyperbolic sine scales.
-    Groups with fewer than five observations are
-    shown as points. Bold ranks indicate top-ten
-    membership. The consistency panel reports $C_i$
-    for IG (filled) and TreeSHAP (open). The agreement
-    panel reports Spearman correlations with 95\%
-    intervals (filled) and partial correlations
-    controlling for abundance (open).
+    \textbf{TreeSHAP more frequently aligns with
+    class-specific training prevalence.}
+    The ten strongest contributors in each direction
+    per model (34 unique species). Attributions are
+    evaluated over validation samples containing
+    each species, while prevalence uses all 6,746
+    training samples. IG attributes the logit margin
+    and TreeSHAP attributes $P(\mathrm{IBD})$.
+    Boxes show medians, interquartile ranges and
+    5th--95th percentiles. Agreement reports
+    Spearman correlations with 95\% intervals
+    (filled) and partial correlations controlling
+    for abundance (open).
     }
     \label{fig:taxon_boxes}
 \end{figure}
 
 \paragraph{Directional consistency across microbial communities.}
-Using the directional consistency score $C_i$ defined
-in Section~\ref{sec:res_species}, we examined whether
-individual species consistently contributed toward
-the same classification across validation samples.
-Median directional consistency was 0.98 for TreeSHAP
-and 0.76 for IG.
+Individual species more consistently supported
+the same classification under TreeSHAP than under
+IG, with median directional consistency scores
+of 0.98 and 0.76, respectively
+(Section~\ref{sec:res_species}).
 
-Using $C_i \leq 0.3$ as a descriptive threshold for
-directional heterogeneity, 47 of 240 species (19.6\%)
-met this criterion under IG, compared with 13 (5.4\%)
-under TreeSHAP. Importantly, heterogeneous contributors
-were among the transformer's most influential species.
-\textit{Faecalitalea cylindroides} ranked 11th by
-mean absolute IG, whereas the highest-ranked
-heterogeneous contributor under TreeSHAP ranked
-162nd (Figure~\ref{fig:taxon_heterogeneous}).
+Of the 240 species, 47 (19.6\%) exhibited
+directionally heterogeneous contributions
+($C_i \leq 0.30$) under IG, compared with
+13 (5.4\%) under TreeSHAP.
 
-\begin{figure}[htbp]
+These heterogeneous contributions were also among
+the transformer's strongest.
+\textit{Faecalitalea cylindroides} ranked 11th
+by mean absolute IG, whereas the forest's strongest
+heterogeneous contributor ranked 162nd by mean
+absolute TreeSHAP
+(Figure~\ref{fig:taxon_heterogeneous}).
+
+\begin{figure}[H]
     \centering
     \includegraphics[width=\textwidth]
     {images/taxon_heterogeneous_boxes.png}
 
     \caption{
-    Directionally heterogeneous contributors
-    ($C_i \leq 0.3$), showing the five species with
-    the largest mean absolute attribution per model.
-    \textit{Roseburia} sp.\ CAG 303 is selected by
-    both models. Labels indicate rank by mean absolute
-    attribution among all 240 eligible species.
-    Populations, panels and axis limits follow
-    Figure~\ref{fig:taxon_boxes}.
+    \textbf{Directionally heterogeneous species
+    rank among the strongest contributors under IG.}
+    The five species with the largest mean absolute
+    attribution per model among those with
+    $C_i \leq 0.30$. Labels indicate magnitude
+    rank among all 240 species. Panels and axis
+    limits follow Figure~\ref{fig:taxon_boxes}.
     }
     \label{fig:taxon_heterogeneous}
 \end{figure}
 
-Despite nearly identical predictive performance,
-the two models exhibit distinct patterns of microbial
-attribution. Random Forest attributions more frequently
-align with class-specific prevalence observed during
-training and remain more directionally consistent
-across samples. Transformer attributions exhibit
-greater directional heterogeneity, including among
-species with substantial predictive contributions.
-These differences raise the question of whether
-self-supervised pretraining enables the transformer
-to exploit relationships among microbial community
-members beyond those captured by individual species
-prevalence.
+Despite comparable predictive performance, the
+two models yield distinct explanations of microbial
+evidence. Random Forest TreeSHAP more closely
+reflects training-set prevalence and assigns
+more consistent directions to individual species.
+Transformer IG more frequently identifies species
+whose contributions alternate between supporting
+IBD and healthy classification across microbial
+communities, even among its strongest contributors.
+
 
 \section{Discussion}
 
@@ -1015,78 +1049,86 @@ prevalence.
 
 Within individual microbiomes, \texttt{[CLS]} attention
 averaged across all layers and heads moderately reflects
-the magnitude of species-level attribution but provides
-limited information about its direction. This relationship
-depends on how attention is aggregated, with final-layer
-attention exhibiting substantially weaker associations.
+the magnitude of species-level contributions to
+classification but provides limited information about
+their direction. This relationship depends on how
+attention is aggregated, with final-layer attention
+exhibiting substantially weaker associations.
 
-Population-level aggregation introduces an additional
-limitation. Species with substantial but opposing
-contributions across samples may exhibit near-zero mean
-signed attribution. Combining attribution magnitude with
-directional consistency provides a means of distinguishing
-species that consistently support one classification from
-those whose contributions vary across microbial communities.
+Population-level rankings introduce an additional
+limitation. Opposing contributions across samples can
+cancel, leaving influential species with near-zero
+mean signed attribution. Combining attribution magnitude
+with directional consistency distinguishes species
+that consistently support one classification from
+those whose contributions vary across microbial
+communities.
 
 \subsection{Community context and representation learning}
 
 The observation that identical species-abundance tokens
-can exhibit opposing attributions across samples raises
-an important question: \emph{Which characteristics of the
+can receive opposing attributions across samples raises
+a natural question: \emph{Which characteristics of the
 surrounding microbial community determine whether a
-species contributes toward disease or healthy
-classification?}
+species supports disease or healthy classification?}
 
-One approach is to cluster microbiomes by phylogenetic
-composition using UniFrac and examine whether
-directionally heterogeneous species exhibit more
-consistent attributions within clusters than across
-clusters, controlling for abundance. Second-order
-attribution methods, such as Integrated Hessians
-\cite{janizek2020explaining}, could then identify
-the taxa with the strongest modeled interactions
-with these species within each community cluster
-(Appendix~\ref{app:ih}).
+Clustering microbiomes by phylogenetic composition
+using UniFrac could reveal whether heterogeneous
+contributors exhibit greater directional consistency
+within clusters than across clusters, controlling for
+abundance. Integrated Hessians
+\cite{janizek2020explaining} could then identify
+the strongest modeled interactions between these
+species and other community members within each
+cluster (Appendix~\ref{app:ih}).
 
-Despite comparable predictive performance, transformer
-IG exhibited greater directional heterogeneity and
-weaker alignment with training-set prevalence than
-Random Forest TreeSHAP. One hypothesis is that masked
-abundance pretraining encourages the transformer to
-learn contextual relationships among microbial
-community members that are subsequently exploited
-during supervised fine-tuning.
+Recent work suggests that the predictive advantage
+of pretrained microbiome transformers over classical
+models depends on the availability of labeled training
+data \cite{waypoint2026}. Although our transformer
+was pretrained on approximately 27,000 microbiomes,
+supervised training involved only 6,746 labeled
+samples, potentially limiting its predictive
+advantage over the Random Forest.
 
-Differences in model architecture, attribution
-methodology and output scale may also explain these
-observations. A controlled ablation comparing pretrained
-and randomly initialized transformers under identical
-supervised training conditions could help isolate the
-contribution of pretraining.
+Despite this similarity, transformer IG exhibited
+greater directional heterogeneity and weaker alignment
+with training-set prevalence than Random Forest
+TreeSHAP. One hypothesis is that masked abundance
+pretraining encourages the transformer to learn
+relationships among microbial community members
+that are subsequently exploited during supervised
+fine-tuning.
+
+Architecture, attribution method and output scale
+may also contribute to these differences. Comparing
+pretrained and randomly initialized transformers
+under identical supervised training and attribution
+conditions could isolate the contribution of
+pretraining to community-dependent attribution.
 
 \subsection{Biological implications and limitations}
 \label{sec:discussion_limits}
 
-Species exhibiting strong, directionally consistent
-attributions may represent candidate biomarkers for
-further investigation, while heterogeneous contributors
-may motivate hypotheses concerning microbial community
-interactions. However, predictive associations cannot
-establish whether a species contributes to disease,
-results from disease, or reflects other underlying
-factors. Longitudinal studies could establish temporal
-precedence and evaluate prospective predictive value,
-while causal inference requires additional evidence.
+Species with strong, directionally consistent
+attributions may represent candidate biomarkers,
+while heterogeneous contributors may motivate
+hypotheses about microbial community interactions.
+Predictive associations alone cannot establish
+whether a species contributes to disease, results
+from disease or reflects other underlying factors.
+Longitudinal studies could establish whether changes
+in microbial abundance precede disease onset and
+inform subsequent investigations of causality.
 
-Attributions also depend on the chosen baseline and
-integration path. The source-derived baseline represents
-an entirely absent microbial community, which may lie
-outside the training distribution and for which the
-model predicts IBD with probability 0.805.
+Attributions depend on the integration path and
+chosen baseline, which in this study represents
+an empty microbial community for which the model
+predicts IBD with probability 0.805.
 
-Finally, this study evaluates a single disease
+Finally, this study examines a single disease
 classification task using a random supervised split.
-Differences across cohorts may influence both
+Cohort-specific differences may influence both
 predictions and attribution patterns. Establishing
 generalization requires evaluation on independent
 participants and studies excluded from both
